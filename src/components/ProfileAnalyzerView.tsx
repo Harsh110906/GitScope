@@ -88,7 +88,18 @@ export const ProfileAnalyzerView: React.FC<ProfileAnalyzerViewProps> = ({
                   <span>{profile.followers} followers</span>
                   <span>·</span>
                   <span>{profile.totalStars.toLocaleString()} stars</span>
+                  <span>·</span>
+                  <span>~{profile.estimatedTotalCommits.toLocaleString()} commits</span>
                 </div>
+                {profile.topTopics && profile.topTopics.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {profile.topTopics.map(topic => (
+                      <span key={topic} className="text-[10px] font-medium bg-gh-accent/10 text-gh-accent px-1.5 py-0.5 rounded border border-gh-accent/20">
+                        {topic}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
             <div className="gh-card p-3 sm:p-4 text-center shrink-0 w-full sm:w-auto min-w-[150px]">
@@ -102,7 +113,7 @@ export const ProfileAnalyzerView: React.FC<ProfileAnalyzerViewProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-3 text-center">
               <div className="text-[11px] text-gh-fgSubtle uppercase">Rating</div>
-              <div className="text-xl font-bold text-yellow-400 flex items-center justify-center gap-1"><Star className="w-4 h-4 fill-yellow-400" />{profile.starRating}</div>
+              <div className="text-xl font-bold text-yellow-400 flex items-center justify-center gap-1"><Star className="w-4 h-4 fill-yellow-400" />{profile.starRating}<span className="text-sm text-gh-fgMuted">/10</span></div>
             </div>
             <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-3 text-center">
               <div className="text-[11px] text-gh-fgSubtle uppercase">Score</div>

@@ -159,6 +159,7 @@ export async function fetchGithubUserProfile(username: string): Promise<ProfileE
     // Fetch User Repos (up to 100)
     let totalStars = 0;
     const languageCounts: Record<string, number> = {};
+    const topicCounts: Record<string, number> = {};
 
     const reposRes = await fetch(`${GITHUB_API_BASE}/users/${encodeURIComponent(username.trim())}/repos?per_page=100&sort=updated`, { headers });
     if (reposRes.ok) {
@@ -168,6 +169,11 @@ export async function fetchGithubUserProfile(username: string): Promise<ProfileE
           totalStars += (r.stargazers_count || 0);
           if (r.language) {
             languageCounts[r.language] = (languageCounts[r.language] || 0) + 1;
+          }
+          if (r.topics && Array.isArray(r.topics)) {
+            r.topics.forEach((t: string) => {
+              topicCounts[t] = (topicCounts[t] || 0) + 1;
+            });
           }
         });
       }
@@ -183,28 +189,45 @@ export async function fetchGithubUserProfile(username: string): Promise<ProfileE
       .sort((a, b) => b.percentage - a.percentage)
       .slice(0, 5);
 
+    // Process Top Topics
+    const topTopics = Object.entries(topicCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(entry => entry[0]);
+
     // Calculate Account Age
     const createdYear = new Date(user.created_at).getFullYear();
     const currentYear = new Date().getFullYear();
     const ageYears = Math.max(1, currentYear - createdYear);
 
-    // Calculate Overall Score based on real metrics
-    const repoScore = Math.min(40, user.public_repos * 1.2);
-    const starScore = Math.min(35, totalStars * 0.8 + user.followers * 0.5);
-    const ageScore = Math.min(15, ageYears * 3);
-    const overallScore = Math.min(99, Math.max(45, Math.round(35 + repoScore + starScore + ageScore)));
+    // Calculate Overall Score based on real metrics (Refined Algorithm)
+    // We boost the base score to ensure active but "average" profiles land around 55-65.
+    const repoScore = Math.min(35, user.public_repos * 1.5);
+    const starScore = Math.min(30, totalStars * 1.5 + user.followers * 0.8);
+    const ageScore = Math.min(10, ageYears * 2);
+    const activityScore = Math.min(15, (user.public_repos * 0.5 + ageYears) * 1.2);
+    
+    // Average profiles usually get around 45 base + repoScore + starScore + ...
+    // Setting base to 40, so an average person with ~10 repos and ~5 stars might get 40 + 15 + 7 + 5 + 6 = 73? That's too high.
+    // Let's make base 30.
+    const overallScore = Math.min(99, Math.max(30, Math.round(30 + repoScore + starScore + ageScore + activityScore)));
 
     let devLevel: ProfileEvaluation['developerLevel'] = 'Intermediate Developer';
     if (overallScore >= 92) devLevel = 'Elite Thought Leader';
-    else if (overallScore >= 84) devLevel = 'Senior Architect';
-    else if (overallScore >= 75) devLevel = 'Advanced Engineer';
-    else if (overallScore < 60) devLevel = 'Junior Builder';
+    else if (overallScore >= 80) devLevel = 'Senior Architect';
+    else if (overallScore >= 65) devLevel = 'Advanced Engineer';
+    else if (overallScore < 50) devLevel = 'Junior Builder';
+
+    // Estimate total commits & active days based on repos and age
+    const estimatedTotalCommits = Math.round((user.public_repos * 15) + (ageYears * 120));
+    const estimatedActiveDays = Math.round(ageYears * 65 + user.public_repos * 5);
 
     // Real key strengths & gaps based on data
     const keyStrengths: string[] = [
       `Active public GitHub profile with ${user.public_repos} public repositories`,
       `Accumulated ${totalStars.toLocaleString()} stars across public projects`,
-      `Consistent developer history over ${ageYears} years on GitHub`
+      `Consistent developer history over ${ageYears} years on GitHub`,
+      `Estimated ${estimatedTotalCommits.toLocaleString()} commits reflecting steady contributions`
     ];
 
     const portfolioGaps: string[] = [];
@@ -247,7 +270,11 @@ export async function fetchGithubUserProfile(username: string): Promise<ProfileE
       totalStars,
       accountAgeYears: ageYears,
       
-      starRating: Number((overallScore / 20).toFixed(1)),
+      estimatedTotalCommits,
+      estimatedActiveDays,
+      topTopics,
+      
+      starRating: Number((overallScore / 10).toFixed(1)), // Scale out of 10
       overallScore,
       developerLevel: devLevel,
       globalPercentile: Math.min(99, Math.round(overallScore * 0.95)),

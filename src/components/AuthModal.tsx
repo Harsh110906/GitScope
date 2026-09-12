@@ -18,6 +18,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [consent, setConsent] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [socialLoading, setSocialLoading] = useState<OAuthProvider | null>(null);
 
@@ -25,6 +26,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [consentError, setConsentError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   // Sync initialMode when modal opens
@@ -32,9 +34,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setMode(initialMode);
     setEmail('');
     setPassword('');
+    setConsent(false);
     setFormError(null);
     setEmailError(null);
     setPasswordError(null);
+    setConsentError(null);
     setSuccessMessage(null);
     setIsSubmitting(false);
     setSocialLoading(null);
@@ -56,6 +60,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     if (!password || password.length < 6) {
       setPasswordError('Password must be at least 6 characters.');
+      valid = false;
+    }
+
+    if (mode === 'signup' && !consent) {
+      setConsentError('You must agree to the data processing policy.');
       valid = false;
     }
 
@@ -240,11 +249,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {/* Form */}
           <form onSubmit={handleEmailSubmit} className="space-y-3.5" noValidate>
             <div>
-              <label className="block text-xs font-medium text-gh-fgMuted mb-1">
+              <label htmlFor="auth-email" className="block text-xs font-medium text-gh-fgMuted mb-1">
                 Work or Personal Email
               </label>
               <div className="relative">
                 <input
+                  id="auth-email"
                   type="email"
                   required
                   value={email}
@@ -263,10 +273,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gh-fgMuted mb-1">
+              <label htmlFor="auth-password" className="block text-xs font-medium text-gh-fgMuted mb-1">
                 Password
               </label>
               <input
+                id="auth-password"
                 type="password"
                 required
                 value={password}
@@ -281,6 +292,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <p className="text-[11px] text-red-400 mt-1">{passwordError}</p>
               )}
             </div>
+
+            {mode === 'signup' && (
+              <div>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={consent}
+                    onChange={(e) => {
+                      setConsent(e.target.checked);
+                      if (consentError) setConsentError(null);
+                    }}
+                    className="mt-0.5 rounded border-gh-borderMuted text-gh-accent focus:ring-gh-accent bg-gh-bg"
+                  />
+                  <span className="text-[11px] text-gh-fgMuted leading-tight">
+                    I agree to the processing of my personal data as described in the Privacy Policy.
+                  </span>
+                </label>
+                {consentError && (
+                  <p className="text-[11px] text-red-400 mt-1">{consentError}</p>
+                )}
+              </div>
+            )}
 
             <button
               type="submit"

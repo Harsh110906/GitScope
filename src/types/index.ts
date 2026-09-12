@@ -93,7 +93,12 @@ export interface ProfileEvaluation {
   totalStars: number;
   accountAgeYears: number;
   
-  starRating: number; // 1.0 - 5.0
+  // New detailed metrics
+  estimatedTotalCommits: number;
+  estimatedActiveDays: number;
+  topTopics: string[];
+  
+  starRating: number; // 1.0 - 10.0 scale for more granularity
   overallScore: number; // 0 - 100
   developerLevel: DeveloperLevel;
   globalPercentile: number; // e.g. 94 = Top 6%

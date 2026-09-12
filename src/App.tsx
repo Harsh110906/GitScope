@@ -13,6 +13,10 @@ import { SavedDashboardView } from './components/SavedDashboardView';
 import { RepositoryIntelligenceView } from './components/RepositoryIntelligenceView';
 import { AuthModal, AuthMode, AuthReason } from './components/AuthModal';
 import { SearchQuotaToast } from './components/SearchQuotaToast';
+import { PrivacyPolicyView } from './components/PrivacyPolicyView';
+import { TermsConditionsView } from './components/TermsConditionsView';
+import { CookiePolicyView } from './components/CookiePolicyView';
+import { CookieBanner } from './components/CookieBanner';
 
 import { Project, UserSession, ProfileEvaluation } from './types';
 import { RepositoryIntelligenceReport, ScanMode, UserProfilePreferences } from './types/repoIntelligenceTypes';
@@ -444,6 +448,10 @@ export function App() {
             setActiveTab={setActiveTab}
           />
         )}
+
+        {activeTab === 'privacy' && <PrivacyPolicyView />}
+        {activeTab === 'terms' && <TermsConditionsView />}
+        {activeTab === 'cookie' && <CookiePolicyView />}
       </main>
 
       {/* FOOTER */}
@@ -476,6 +484,7 @@ export function App() {
         onOpenAuth={() => handleOpenAuth('signup')}
       />
 
+      <CookieBanner />
     </div>
   );
 }

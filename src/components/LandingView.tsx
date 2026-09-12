@@ -75,8 +75,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
             <form onSubmit={handleSearch} className="mb-5 max-w-2xl">
               <div className="flex flex-col sm:flex-row gap-2 bg-gh-bg border border-gh-border rounded-md p-1.5 focus-within:border-gh-accent transition-colors">
                 <div className="flex items-center gap-2 flex-1 px-2 py-1 sm:py-0">
-                  <Search className="w-4 h-4 text-gh-fgSubtle shrink-0" />
+                  <label htmlFor="repo-search" className="sr-only">Search Repository</label>
+                  <Search className="w-4 h-4 text-gh-fgSubtle shrink-0" aria-hidden="true" />
                   <input
+                    id="repo-search"
                     type="text"
                     value={queryInput}
                     onChange={(e) => setQueryInput(e.target.value)}
@@ -86,6 +88,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 </div>
                 <button
                   type="submit"
+                  aria-label="Analyze or Search"
                   className="gh-btn-primary justify-center shrink-0 py-2 sm:py-1.5 px-4"
                 >
                   <Search className="w-3.5 h-3.5" />
@@ -137,8 +140,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
             <TrendingUp className="w-4 h-4 text-gh-fgMuted" />
             <h2 className="font-semibold text-lg text-gh-fg">Top Rated Repositories</h2>
           </div>
-          <button onClick={() => setActiveTab('search')} className="gh-btn-secondary text-xs">
-            View all <ArrowRight className="w-3.5 h-3.5" />
+          <button onClick={() => setActiveTab('search')} className="gh-btn-secondary text-xs" aria-label="View all repositories">
+            View all <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
 
@@ -202,10 +205,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
             Analyze your profile, discover where you stand among developers, and get a personalized plan to build stronger projects.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
-            <button onClick={() => setActiveTab('profile')} className="gh-btn-primary">
+            <button onClick={() => setActiveTab('profile')} className="gh-btn-primary" aria-label="Analyze your Profile">
               Analyze Profile
             </button>
-            <button onClick={() => setActiveTab('suggestions')} className="gh-btn-secondary">
+            <button onClick={() => setActiveTab('suggestions')} className="gh-btn-secondary" aria-label="Browse Project Ideas">
               Browse Project Ideas
             </button>
           </div>
