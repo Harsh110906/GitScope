@@ -149,8 +149,21 @@ export async function fetchGithubUserProfile(username: string): Promise<ProfileE
   try {
     const headers = getApiHeaders();
     
+    let cleanUsername = username.trim().replace(/^@/, '');
+    try {
+      if (cleanUsername.includes('github.com')) {
+        const url = new URL(cleanUsername.startsWith('http') ? cleanUsername : `https://${cleanUsername}`);
+        const parts = url.pathname.split('/').filter(Boolean);
+        if (parts.length > 0) {
+          cleanUsername = parts[0];
+        }
+      }
+    } catch (e) {
+      // Ignore
+    }
+    
     // Fetch User Info
-    const userRes = await fetch(`${GITHUB_API_BASE}/users/${encodeURIComponent(username.trim())}`, { headers });
+    const userRes = await fetch(`${GITHUB_API_BASE}/users/${encodeURIComponent(cleanUsername)}`, { headers });
     if (!userRes.ok) {
       return null;
     }
@@ -161,7 +174,7 @@ export async function fetchGithubUserProfile(username: string): Promise<ProfileE
     const languageCounts: Record<string, number> = {};
     const topicCounts: Record<string, number> = {};
 
-    const reposRes = await fetch(`${GITHUB_API_BASE}/users/${encodeURIComponent(username.trim())}/repos?per_page=100&sort=updated`, { headers });
+    const reposRes = await fetch(`${GITHUB_API_BASE}/users/${encodeURIComponent(cleanUsername)}/repos?per_page=100&sort=updated`, { headers });
     if (reposRes.ok) {
       const repos = await reposRes.json();
       if (Array.isArray(repos)) {
