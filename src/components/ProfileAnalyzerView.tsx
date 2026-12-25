@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Star, UserCheck, CheckCircle2, TrendingUp, Code, ArrowRight, CircleAlert } from 'lucide-react';
+import { Search, UserCheck, CheckCircle2, TrendingUp, Code, ArrowRight, CircleAlert } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recharts';
 import { ProfileEvaluation } from '../types';
 import { fetchGithubUserProfile } from '../services/githubService';
@@ -51,7 +51,7 @@ export const ProfileAnalyzerView: React.FC<ProfileAnalyzerViewProps> = ({
         <h1 className="text-xl font-bold text-gh-fg flex items-center gap-2">
           <UserCheck className="w-5 h-5 text-gh-fgMuted" /> Profile Analyzer
         </h1>
-        <p className="text-[13px] text-gh-fgMuted mt-0.5">Evaluate any public GitHub profile's quality, developer level, and portfolio strengths.</p>
+        <p className="text-[13px] text-gh-fgMuted mt-0.5">See how any public GitHub profile looks to visitors, and what to improve.</p>
       </div>
 
       <form onSubmit={handleSearch} className="max-w-xl">
@@ -87,9 +87,9 @@ export const ProfileAnalyzerView: React.FC<ProfileAnalyzerViewProps> = ({
                   <span>·</span>
                   <span>{profile.followers} followers</span>
                   <span>·</span>
-                  <span>{profile.totalStars.toLocaleString()} stars</span>
+                  <span>{profile.totalStars.toLocaleString()} stars{profile.isPartial ? ' (latest 100 repos)' : ''}</span>
                   <span>·</span>
-                  <span>~{profile.estimatedTotalCommits.toLocaleString()} commits</span>
+                  <span>{profile.accountAgeYears < 1 ? 'Joined this year' : `${profile.accountAgeYears} year${profile.accountAgeYears === 1 ? '' : 's'} on GitHub`}</span>
                 </div>
                 {profile.topTopics && profile.topTopics.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 mt-2">
@@ -103,37 +103,29 @@ export const ProfileAnalyzerView: React.FC<ProfileAnalyzerViewProps> = ({
               </div>
             </div>
             <div className="gh-card p-3 sm:p-4 text-center shrink-0 w-full sm:w-auto min-w-[150px]">
-              <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase mb-1">Developer Level</div>
-              <div className="text-sm font-bold text-gh-accent mb-0.5">{profile.developerLevel}</div>
-              <span className="gh-badge bg-gh-accent/10 text-gh-accent border border-gh-accent/20">Top {100 - profile.globalPercentile}%</span>
+              <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase mb-1">Profile Score</div>
+              <div className="text-2xl font-bold text-gh-accent">{profile.overallScore}<span className="text-sm font-normal text-gh-fgMuted">/100</span></div>
             </div>
           </div>
 
           {/* Score Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-3 text-center">
-              <div className="text-[11px] text-gh-fgSubtle uppercase">Rating</div>
-              <div className="text-xl font-bold text-yellow-400 flex items-center justify-center gap-1"><Star className="w-4 h-4 fill-yellow-400" />{profile.starRating}<span className="text-sm text-gh-fgMuted">/10</span></div>
-            </div>
-            <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-3 text-center">
-              <div className="text-[11px] text-gh-fgSubtle uppercase">Score</div>
-              <div className="text-xl font-bold text-gh-fg">{profile.overallScore}/100</div>
-            </div>
-            <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-3 text-center">
-              <div className="text-[11px] text-gh-fgSubtle uppercase">Documentation</div>
-              <div className="text-xl font-bold text-gh-done">{profile.qualitySignals.documentationScore}%</div>
-            </div>
-            <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-3 text-center">
-              <div className="text-[11px] text-gh-fgSubtle uppercase">Tech Diversity</div>
-              <div className="text-xl font-bold text-gh-success">{profile.qualitySignals.techDiversityScore}%</div>
-            </div>
+            {profile.scoreBreakdown.map(a => (
+              <div key={a.label} className="bg-gh-bg border border-gh-borderMuted rounded-md p-3 text-center">
+                <div className="text-[11px] text-gh-fgSubtle uppercase">{a.label}</div>
+                <div className="text-xl font-bold text-gh-fg">{a.value}<span className="text-sm font-normal text-gh-fgMuted">/100</span></div>
+              </div>
+            ))}
           </div>
+          <p className="text-xs text-gh-fgMuted">
+            Based on {profile.originalRepos} original public {profile.originalRepos === 1 ? 'repository' : 'repositories'}{profile.isPartial ? ' among the 100 most recently pushed' : ''}. Activity: latest push. Reach: stars and followers. Documentation: descriptions, licenses and topics. Projects: 10 points per repository, up to 100. It does not measure skill or seniority.
+          </p>
 
           {/* Languages + Strengths */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="gh-card p-4">
               <h3 className="text-xs font-semibold text-gh-fgMuted uppercase mb-3 flex items-center gap-1"><Code className="w-3.5 h-3.5" /> Top Languages</h3>
-              <div className="h-44">
+              {profile.topLanguages.length === 0 ? <p className="text-[13px] text-gh-fgMuted">No languages detected yet.</p> : <div className="h-44">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={profile.topLanguages} layout="vertical" margin={{ top: 5, right: 15, bottom: 5, left: 5 }}>
                     <XAxis type="number" domain={[0, 100]} stroke="#30363d" tick={{ fontSize: 10, fill: '#8b949e' }} />
@@ -142,10 +134,11 @@ export const ProfileAnalyzerView: React.FC<ProfileAnalyzerViewProps> = ({
                     <Bar dataKey="percentage" fill="#58a6ff" radius={[0, 3, 3, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
-              </div>
+              </div>}
             </div>
             <div className="gh-card p-4 border-green-500/15">
               <h3 className="text-xs font-semibold text-gh-success uppercase mb-3 flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Strengths</h3>
+              {profile.keyStrengths.length === 0 && <p className="text-[13px] text-gh-fgMuted">Nothing stands out yet.</p>}
               <ul className="space-y-2">{profile.keyStrengths.map((s, i) => (
                 <li key={i} className="text-[13px] text-gh-fg flex items-start gap-2"><span className="w-1.5 h-1.5 rounded-full bg-gh-success mt-1.5 shrink-0" />{s}</li>
               ))}</ul>
@@ -160,11 +153,12 @@ export const ProfileAnalyzerView: React.FC<ProfileAnalyzerViewProps> = ({
                 View Blueprints <ArrowRight className="w-3 h-3" />
               </button>
             </div>
+            {profile.recommendedActions.length === 0 && <p className="text-[13px] text-gh-fgMuted">Every check passed. Nothing to recommend.</p>}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {profile.recommendedActions.map((a, i) => (
                 <div key={i} className="bg-gh-bg border border-gh-borderMuted rounded-md p-3.5 space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-gh-fgMuted bg-gh-canvas px-2 py-0.5 rounded border border-gh-borderMuted">{a.suggestedDomain}</span>
+                    <span className="text-[11px] font-medium text-gh-fgMuted bg-gh-canvas px-2 py-0.5 rounded border border-gh-borderMuted">{a.area}</span>
                     <span className={`text-[11px] font-semibold ${a.priority === 'High' ? 'text-gh-danger' : 'text-gh-warning'}`}>{a.priority}</span>
                   </div>
                   <h4 className="font-semibold text-[13px] text-gh-fg">{a.title}</h4>
@@ -187,7 +181,7 @@ export const ProfileAnalyzerView: React.FC<ProfileAnalyzerViewProps> = ({
           <UserCheck className="w-10 h-10 text-gh-fgSubtle mx-auto" />
           <h3 className="font-semibold text-gh-fg">No Profile Analyzed Yet</h3>
           <p className="text-xs text-gh-fgMuted max-w-md mx-auto">
-            Enter any public GitHub username above (e.g. <code className="text-gh-accent cursor-pointer" onClick={() => { setHandle('torvalds'); load('torvalds'); }}>torvalds</code>, <code className="text-gh-accent cursor-pointer" onClick={() => { setHandle('gaearon'); load('gaearon'); }}>gaearon</code>) to inspect repository statistics, top languages, developer level, and AI portfolio recommendations.
+            Enter any public GitHub username above (e.g. <code className="text-gh-accent cursor-pointer" onClick={() => { setHandle('torvalds'); load('torvalds'); }}>torvalds</code>, <code className="text-gh-accent cursor-pointer" onClick={() => { setHandle('gaearon'); load('gaearon'); }}>gaearon</code>) to inspect repository statistics, top languages, and what to improve.
           </p>
         </div>
       )}

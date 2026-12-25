@@ -22,23 +22,12 @@ export type SaturationBadge =
   | 'Monetizable'
   | 'Beginner-Friendly';
 
-export type DomainTier = 'Top Tier' | 'Emerging' | 'Solid Standard' | 'Oversaturated Standard';
+export type ActivityStatus = 'Active' | 'Quiet' | 'Inactive' | 'Archived' | 'Draft';
 
-export type DeveloperLevel = 
-  | 'Junior Builder'
-  | 'Intermediate Developer'
-  | 'Advanced Engineer'
-  | 'Senior Architect'
-  | 'Elite Thought Leader';
-
-export interface ScoreBreakdown {
-  originality: number; // 0-100
-  uxPolish: number; // 0-100
-  technicalDepth: number; // 0-100
-  utility: number; // 0-100
-  portfolioValue: number; // 0-100
-  codeCompleteness: number; // 0-100
-  maintainability: number; // 0-100
+export interface ScoreAxis {
+  label: string;
+  value: number; // 0-100
+  weight: number;
 }
 
 export interface Project {
@@ -52,33 +41,21 @@ export interface Project {
   };
   description: string;
   domain: DomainCategory;
-  difficulty: DifficultyLevel;
   stars: number;
   forks: number;
   openIssues: number;
-  updatedAt: string;
-  createdAt: string;
-  primaryLanguage: string;
-  languages: Record<string, number>;
+  lastPush: string;
+  primaryLanguage: string | null;
   topics: string[];
-  
-  // AI Analytics & Ranking
-  starRating: number; // 1.0 - 5.0
+  license: string | null;
+  status: ActivityStatus;
+
+  // Computed from GitHub listing data by listingScoring.ts
   numericScore: number; // 0 - 100
-  domainPercentileRank: number; // e.g., 96 = Top 4%
-  domainTier: DomainTier;
-  saturationBadge: SaturationBadge;
-  similarCount: number; // Estimated existing repos
-  
-  scoreBreakdown: ScoreBreakdown;
-  
-  aiSummary: string;
-  aiReviewNotes: string;
-  problemSolved: string;
+  scoreBreakdown: ScoreAxis[];
   strengths: string[];
   weaknesses: string[];
   improvementSteps: string[];
-  deployabilityScore: number;
   isPrivatePreCheck?: boolean;
 }
 
@@ -88,29 +65,17 @@ export interface ProfileEvaluation {
   avatarUrl: string;
   bio: string;
   followers: number;
-  following: number;
   publicRepos: number;
+  originalRepos: number;
+  isPartial: boolean; // Only the latest 100 repositories were read
   totalStars: number;
+  languageCount: number;
   accountAgeYears: number;
-  
-  // New detailed metrics
-  estimatedTotalCommits: number;
-  estimatedActiveDays: number;
   topTopics: string[];
-  
-  starRating: number; // 1.0 - 10.0 scale for more granularity
+
   overallScore: number; // 0 - 100
-  developerLevel: DeveloperLevel;
-  globalPercentile: number; // e.g. 94 = Top 6%
-  
-  qualitySignals: {
-    repoCompletenessScore: number;
-    techDiversityScore: number;
-    contributionConsistencyScore: number;
-    documentationScore: number;
-    portfolioImpactScore: number;
-  };
-  
+  scoreBreakdown: ScoreAxis[];
+
   topLanguages: { name: string; percentage: number }[];
   keyStrengths: string[];
   portfolioGaps: string[];
@@ -118,7 +83,7 @@ export interface ProfileEvaluation {
     title: string;
     description: string;
     priority: 'High' | 'Medium' | 'Low';
-    suggestedDomain: DomainCategory;
+    area: string;
   }[];
 }
 
@@ -141,11 +106,8 @@ export interface ProjectIdea {
 export interface FilterOptions {
   searchKeyword: string;
   domain: DomainCategory;
-  difficulty: string; // 'All' or specific
-  saturationBadge: string; // 'All' or specific
-  minScore: number;
-  sortBy: 'relevance' | 'score' | 'stars' | 'unique' | 'demand' | 'portfolio';
-  sortOrder: 'asc' | 'desc';
+  status: 'All' | ActivityStatus;
+  sortBy: 'relevance' | 'score' | 'stars';
   viewMode: 'grid' | 'list';
 }
 

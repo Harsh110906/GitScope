@@ -5,6 +5,7 @@
 import { parseAndValidateGithubUrl } from '../services/githubUrlParser';
 import { redactSecrets } from '../services/secretRedactionService';
 import { computeDeterministicReport } from '../services/deterministicScoringEngine';
+import { evaluatePrivatePreCheck, scoreProfile, scoreRepository } from '../services/listingScoring';
 
 export function runRepositoryIntelligenceTests(): { passed: number; failed: number; log: string[] } {
   const log: string[] = [];
@@ -96,6 +97,29 @@ export function runRepositoryIntelligenceTests(): { passed: number; failed: numb
     Object.values(bareReport.categories).every(c => c.missingData.length === c.recommendations.length),
     'Every gap has a matching recommendation'
   );
+
+  // ── Listing & Profile Scoring Tests ──
+  const now = new Date().toISOString();
+  const repo = (over: object = {}) => ({
+    id: 1, name: 'demo', html_url: 'https://github.com/a/demo', owner: { login: 'a', avatar_url: '', type: 'User' },
+    description: 'A demo', homepage: 'https://demo.dev', topics: ['demo'], license: { spdx_id: 'MIT' }, has_issues: true,
+    stargazers_count: 100000, forks_count: 0, pushed_at: now, archived: false, language: 'Go', ...over
+  });
+  const complete = scoreRepository(repo());
+  assert(complete.numericScore === 100 && complete.weaknesses.length === 0, 'Complete, active, popular repository scores 100');
+
+  const bare = scoreRepository(repo({ description: null, homepage: '', topics: [], license: null, has_issues: false, stargazers_count: 0, pushed_at: '2015-01-01T00:00:00Z', language: null }));
+  assert(bare.numericScore === 0 && bare.primaryLanguage === null && bare.status === 'Inactive', 'Bare repository scores 0 and invents no language');
+  assert(scoreRepository(repo({ archived: true })).status === 'Archived', 'Archived repository is not reported as active');
+
+  const user = { login: 'a', name: null, avatar_url: '', bio: null, followers: 0, public_repos: 0, created_at: now };
+  const emptyProfile = scoreProfile(user, []);
+  assert(emptyProfile.overallScore === 0 && emptyProfile.topLanguages.length === 0, 'Empty profile scores 0 and invents no languages');
+  const forkOnly = scoreProfile({ ...user, public_repos: 1 }, [repo({ fork: true })]);
+  assert(forkOnly.totalStars === 0 && forkOnly.originalRepos === 0, 'Forks do not count toward a profile');
+
+  const draft = { projectName: 'X', domain: 'Cybersecurity' as const, description: '', techStack: '', hasTests: false, hasDocs: false, hasDeployment: false };
+  assert(evaluatePrivatePreCheck(draft).numericScore === 0 && evaluatePrivatePreCheck({ ...draft, hasTests: true }).numericScore === 30, 'Pre-check scores only what was answered');
 
   return { passed, failed, log };
 }

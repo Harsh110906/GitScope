@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Lock, Star, RotateCcw, TrendingUp, Code } from 'lucide-react';
+import { Lock, RotateCcw, TrendingUp, Code } from 'lucide-react';
 import { Project, DomainCategory } from '../types';
-import { evaluatePrivatePreCheck } from '../services/aiIntelligence';
+import { evaluatePrivatePreCheck } from '../services/listingScoring';
 
 interface PrivatePreCheckViewProps {
   onSaveEvaluation: (project: Project) => void;
@@ -109,32 +109,23 @@ export const PrivatePreCheckView: React.FC<PrivatePreCheckViewProps> = ({ onSave
             <button onClick={() => setEvaluation(null)} className="gh-btn-secondary text-xs"><RotateCcw className="w-3.5 h-3.5" /> New Check</button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 sm:gap-3">
             <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-2.5 sm:p-3 text-center">
               <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase">Score</div>
               <div className="text-lg sm:text-xl font-bold text-gh-fg">{evaluation.numericScore}/100</div>
             </div>
-            <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-2.5 sm:p-3 text-center">
-              <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase">Rating</div>
-              <div className="text-lg sm:text-xl font-bold text-yellow-400 flex items-center justify-center gap-1"><Star className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-yellow-400" />{evaluation.starRating}</div>
-            </div>
-            <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-2.5 sm:p-3 text-center">
-              <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase">Domain Rank</div>
-              <div className="text-lg sm:text-xl font-bold text-gh-accent">Top {100 - evaluation.domainPercentileRank}%</div>
-            </div>
-            <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-2.5 sm:p-3 text-center">
-              <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase">Deploy Ready</div>
-              <div className="text-lg sm:text-xl font-bold text-gh-success">{evaluation.deployabilityScore}%</div>
-            </div>
+            {evaluation.scoreBreakdown.map(a => (
+              <div key={a.label} className="bg-gh-bg border border-gh-borderMuted rounded-md p-2.5 sm:p-3 text-center">
+                <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase">{a.label}</div>
+                <div className={`text-lg sm:text-xl font-bold ${a.value ? 'text-gh-success' : 'text-gh-warning'}`}>{a.value ? a.weight : 0}/{a.weight}</div>
+              </div>
+            ))}
           </div>
-
-          <div className="gh-card p-4">
-            <h4 className="text-xs font-semibold text-gh-fgMuted uppercase mb-2">AI Diagnosis</h4>
-            <p className="text-[13px] text-gh-fg leading-relaxed">{evaluation.aiReviewNotes}</p>
-          </div>
+          <p className="text-xs text-gh-fgMuted">Based only on the answers you gave. Once the project is public, run a full report to check the real files.</p>
 
           <div className="gh-card p-4">
             <h4 className="text-xs font-semibold text-gh-accent uppercase mb-3 flex items-center gap-1"><TrendingUp className="w-3.5 h-3.5" /> How to Improve</h4>
+            {evaluation.improvementSteps.length === 0 && <p className="text-[13px] text-gh-fg">Everything on the checklist is done.</p>}
             <div className="space-y-2">
               {evaluation.improvementSteps.map((s, i) => (
                 <div key={i} className="flex items-start gap-3 p-2.5 bg-gh-bg border border-gh-borderMuted rounded-md">

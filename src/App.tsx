@@ -466,6 +466,10 @@ export function App() {
         }}
         isSaved={selectedProjectModal ? userSession.savedProjectIds.includes(selectedProjectModal.id) : false}
         onCompare={handleCompareProject}
+        onOpenReport={(project) => {
+          setSelectedProjectModal(null);
+          handleAnalyzeRepositoryUrl(project.repoUrl);
+        }}
       />
 
       {/* AUTHENTICATION MODAL */}

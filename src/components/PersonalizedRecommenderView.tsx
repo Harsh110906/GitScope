@@ -40,31 +40,31 @@ export const PersonalizedRecommenderView: React.FC<PersonalizedRecommenderViewPr
       <div className="gh-card p-5">
         <div className="flex items-center gap-2 mb-1">
           <Sparkles className="w-4 h-4 text-gh-done" />
-          <span className="text-xs font-medium text-gh-done">AI-Powered</span>
+          <span className="text-xs font-medium text-gh-done">From your public GitHub data</span>
         </div>
         <h1 className="text-xl font-bold text-gh-fg mb-1">Personalized Recommendations</h1>
         <p className="text-[13px] text-gh-fgMuted">
-          Based on <span className="text-gh-fg font-medium">@{profile.username}</span>'s profile analysis, these are the highest-impact projects and actions to upgrade your portfolio.
+          Based on <span className="text-gh-fg font-medium">@{profile.username}</span>'s public repositories, these are the gaps to fix first.
         </p>
       </div>
 
       {/* Profile Summary */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
         <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-2.5 sm:p-3 text-center">
-          <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase">Level</div>
-          <div className="font-bold text-xs sm:text-sm text-gh-accent truncate">{profile.developerLevel}</div>
-        </div>
-        <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-2.5 sm:p-3 text-center">
           <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase">Profile Score</div>
-          <div className="text-lg sm:text-xl font-bold text-gh-fg">{profile.overallScore}<span className="text-xs font-normal text-gh-fgMuted">/100</span></div>
+          <div className="text-lg sm:text-xl font-bold text-gh-fg">{profile.overallScore}/100</div>
         </div>
         <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-2.5 sm:p-3 text-center">
-          <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase">Percentile</div>
-          <div className="font-bold text-xs sm:text-sm text-gh-success">Top {100 - profile.globalPercentile}%</div>
+          <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase">Original Repos</div>
+          <div className="text-lg sm:text-xl font-bold text-gh-fg">{profile.originalRepos}</div>
         </div>
         <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-2.5 sm:p-3 text-center">
-          <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase">Tech Diversity</div>
-          <div className="text-lg sm:text-xl font-bold text-gh-done">{profile.qualitySignals.techDiversityScore}%</div>
+          <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase">Stars</div>
+          <div className="text-lg sm:text-xl font-bold text-gh-fg">{profile.totalStars.toLocaleString()}</div>
+        </div>
+        <div className="bg-gh-bg border border-gh-borderMuted rounded-md p-2.5 sm:p-3 text-center">
+          <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase">Languages</div>
+          <div className="text-lg sm:text-xl font-bold text-gh-fg">{profile.languageCount}</div>
         </div>
       </div>
 
@@ -92,12 +92,13 @@ export const PersonalizedRecommenderView: React.FC<PersonalizedRecommenderViewPr
         <h3 className="text-sm font-semibold text-gh-fg flex items-center gap-1.5 mb-4">
           <TrendingUp className="w-4 h-4 text-gh-accent" /> Recommended Next Steps
         </h3>
+        {profile.recommendedActions.length === 0 && <p className="text-[13px] text-gh-fgMuted">Every check passed. Nothing to recommend.</p>}
         <div className="space-y-3">
           {profile.recommendedActions.map((a, i) => (
             <div key={i} className="bg-gh-bg border border-gh-borderMuted rounded-md p-4 flex items-start justify-between gap-4">
               <div className="space-y-1 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[11px] font-medium text-gh-fgMuted bg-gh-canvas px-2 py-0.5 rounded border border-gh-borderMuted">{a.suggestedDomain}</span>
+                  <span className="text-[11px] font-medium text-gh-fgMuted bg-gh-canvas px-2 py-0.5 rounded border border-gh-borderMuted">{a.area}</span>
                   <span className={`text-[11px] font-semibold ${a.priority === 'High' ? 'text-gh-danger' : a.priority === 'Medium' ? 'text-gh-warning' : 'text-gh-fgMuted'}`}>{a.priority} Priority</span>
                 </div>
                 <h4 className="font-semibold text-[13px] text-gh-fg">{a.title}</h4>
