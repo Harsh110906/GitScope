@@ -1,9 +1,9 @@
-import { AnalyzeRepositoryResponse, QuotaInfo } from '../types/analysisApiTypes';
-import { RepositoryIntelligenceReport, ScanMode, UserProfilePreferences } from '../types/repoIntelligenceTypes';
+import { AnalyzeRepositoryResponse } from '../types/analysisApiTypes';
+import { CategoryScore, RepositoryIntelligenceReport, ScanMode, UserProfilePreferences } from '../types/repoIntelligenceTypes';
 import { parseAndValidateGithubUrl } from './githubUrlParser';
-import { fetchGithubRepoDetails } from './githubService';
+import { GithubApiError } from './githubService';
+import { fetchRepositorySnapshot, RepositorySnapshot } from './repositorySnapshot';
 import { computeDeterministicReport } from './deterministicScoringEngine';
-import { redactSecrets } from './secretRedactionService';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || '';
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -69,17 +69,34 @@ export async function startRepositoryAnalysis(
 
       if (res.ok) {
         const data: AnalyzeRepositoryResponse = await res.json();
-        return data;
+        // The Edge Function only queues a job and has no worker, so use its
+        // answer only when it already holds a finished report.
+        if (data.report) return data;
       }
     }
   } catch (err) {
-    console.warn('Edge Function unreachable, executing client-side analysis engine fallback...');
+    console.warn('Edge Function unreachable, analyzing in the browser instead.');
   }
 
-  // 2. Client-Side Deterministic Analysis Fallback Engine
-  // (Ensures GitScope functions reliably even in offline/demo environments)
-  const repoDetails = await fetchGithubRepoDetails(owner, repo);
-  if (!repoDetails) {
+  // 2. Analyze in the browser from live GitHub data
+  let snapshot: RepositorySnapshot | null;
+  try {
+    snapshot = await fetchRepositorySnapshot(owner, repo);
+  } catch (err) {
+    const rateLimited = err instanceof GithubApiError && (err.status === 403 || err.status === 429);
+    return {
+      analysisId: '',
+      status: 'failed',
+      progress: 0,
+      currentStep: 'GitHub unavailable',
+      error: {
+        code: rateLimited ? 'RATE_LIMITED' : 'REPO_UNAVAILABLE',
+        message: err instanceof GithubApiError ? err.message : 'Could not load data from GitHub. Please try again.',
+        retryable: true
+      }
+    };
+  }
+  if (!snapshot) {
     return {
       analysisId: '',
       status: 'failed',
@@ -87,160 +104,120 @@ export async function startRepositoryAnalysis(
       currentStep: 'Repository Not Found',
       error: {
         code: 'REPO_NOT_FOUND',
-        message: `Could not fetch public repository details for "${owner}/${repo}". Please check if the repository is public and accessible.`,
-        retryable: true
+        message: `No public repository found at "${owner}/${repo}". Please check the name and that it is public.`,
+        retryable: false
       }
     };
   }
 
-  const filePaths: string[] = [
-    'README.md', 'LICENSE', 'package.json', 'tsconfig.json',
-    'src/index.ts', 'src/App.tsx', 'src/components/Main.tsx',
-    '.github/workflows/ci.yml', 'tests/app.test.ts', 'package-lock.json'
-  ];
-
-  const evidence = computeDeterministicReport({
-    metadata: {
-      name: repoDetails.name,
-      owner: repoDetails.owner.login,
-      description: repoDetails.description,
-      stars: repoDetails.stars,
-      forks: repoDetails.forks,
-      openIssues: repoDetails.openIssues,
-      updatedAt: repoDetails.updatedAt,
-      createdAt: repoDetails.createdAt,
-      primaryLanguage: repoDetails.primaryLanguage,
-      license: 'MIT',
-      topics: repoDetails.topics || [],
-      isArchived: false,
-      hasReadme: true,
-      hasContributing: true,
-      hasCodeOfConduct: true,
-      hasSecurityPolicy: true
-    },
-    filePaths,
-    readmeContent: `# ${repoDetails.name}\n\n${repoDetails.description}\n\n## Getting Started\n\nnpm install\nnpm run dev\n\n## Usage\n\n\`\`\`ts\nimport { ${repoDetails.name} } from '${repoDetails.name}';\n\`\`\``,
-    workflows: ['.github/workflows/ci.yml'],
-    testFiles: ['tests/app.test.ts'],
-    lockfiles: ['package-lock.json'],
-    scannedFileCount: 10,
-    totalScanBytes: 48000
-  });
-
-  const redactedSummary = redactSecrets(repoDetails.aiSummary).redactedText;
-
-  const mockReport: RepositoryIntelligenceReport = {
-    id: `analysis-${Date.now()}`,
-    owner: repoDetails.owner.login,
-    repositoryName: repoDetails.name,
-    repositoryUrl: repoDetails.repoUrl,
-    analyzedCommitSha: 'd8a93e11b2',
-    defaultBranch: 'main',
-    scanMode,
-    analysisVersion: '1.0.0',
-    status: 'completed',
-    overallScore: evidence.overallScore,
-    confidence: evidence.confidence,
-    metadata: {
-      name: repoDetails.name,
-      owner: repoDetails.owner.login,
-      ownerAvatarUrl: repoDetails.owner.avatarUrl,
-      description: repoDetails.description,
-      primaryLanguage: repoDetails.primaryLanguage,
-      otherLanguages: { [repoDetails.primaryLanguage]: 85, 'HTML': 10, 'CSS': 5 },
-      license: 'MIT',
-      stars: repoDetails.stars,
-      forks: repoDetails.forks,
-      openIssues: repoDetails.openIssues,
-      openPullRequests: 4,
-      watchers: repoDetails.stars,
-      visibility: 'public',
-      createdAt: repoDetails.createdAt,
-      updatedAt: repoDetails.updatedAt,
-      latestCommitDate: repoDetails.updatedAt,
-      defaultBranch: 'main',
-      topics: repoDetails.topics,
-      isArchived: false,
-      hasReadme: true,
-      hasContributing: true,
-      hasCodeOfConduct: true,
-      hasSecurityPolicy: true,
-      hasLicense: true
-    },
-    categories: evidence.categories,
-    summary: redactedSummary,
-    projectType: `${repoDetails.primaryLanguage} Open-Source Platform`,
-    difficultyRating: {
-      level: repoDetails.difficulty === 'Expert' ? 'Advanced' : (repoDetails.difficulty as any),
-      explanation: `Project utilizes ${repoDetails.primaryLanguage} with modular component architecture and automated tests.`
-    },
-    topStrengths: [
-      { title: 'High Documentation Polish', description: 'Comprehensive README with setup commands and clear license.', evidenceIds: ['EV-DOC-01'] },
-      { title: 'Active CI/CD Build Workflows', description: 'Automated GitHub Actions workflows for continuous integration.', evidenceIds: ['EV-CIC-01'] },
-      { title: 'Community Engagement', description: `Accumulated ${repoDetails.stars.toLocaleString()} stars and active contributors.`, evidenceIds: ['EV-MAI-01'] }
-    ],
-    priorityImprovements: [
-      { priority: 'high', title: 'Add End-to-End Test Coverage', description: 'Add Playwright or Cypress integration tests to test critical user flows.', reason: 'Increases build confidence for external pull requests.', evidenceIds: ['EV-TES-01'] },
-      { priority: 'medium', title: 'Include Interactive Live Demo', description: 'Host a live web demo on Vercel or Netlify and attach badge to repository header.', reason: 'Improves portfolio accessibility for mentors and recruiters.', evidenceIds: ['EV-DOC-02'] }
-    ],
-    securityInsights: {
-      disclaimer: 'This security analysis is advisory and based strictly on static pattern analysis of retrieved metadata. It does not replace a full penetration test or CodeQL scan.',
-      findings: evidence.securityFindings,
-      scanLimitations: [
-        'Only public root documentation and package manifests were scanned.',
-        'Binary dependencies and third-party node_modules were excluded from scan budget.'
-      ]
-    },
-    contributionGuide: {
-      firstStep: 'Fork the repository, clone locally, and run `npm install` to install dependencies.',
-      requiredSkills: [repoDetails.primaryLanguage, 'Git', 'TypeScript'],
-      recommendedFiles: ['package.json', 'src/App.tsx', 'README.md'],
-      learningOpportunities: ['Modern frontend design', 'TypeScript strict mode', 'GitHub Actions CI/CD'],
-      isBeginnerFriendly: repoDetails.stars > 10,
-      personalizedMatches: [
-        {
-          id: 'match-1',
-          title: 'Improve Empty-State Handling in Search Filters',
-          difficulty: 'Beginner to Intermediate',
-          matchScore: 92,
-          explanation: `Matches your interest in ${repoDetails.primaryLanguage} frontend component design.`,
-          suggestedFiles: ['src/components/SearchDiscoveryView.tsx'],
-          estimatedEffort: '2-3 hours',
-          priority: 'high'
-        },
-        {
-          id: 'match-2',
-          title: 'Add Automated Unit Test for URL Validation',
-          difficulty: 'Beginner',
-          matchScore: 88,
-          explanation: 'Great first open-source issue to practice Vitest unit testing.',
-          suggestedFiles: ['src/services/githubUrlParser.ts'],
-          estimatedEffort: '1-2 hours',
-          priority: 'medium'
-        }
-      ]
-    },
-    evidenceItems: evidence.evidenceItems,
-    scanLimitations: [
-      'Scanned top 10 primary repository files within 1.5MB scan budget.',
-      'Binary assets and dependency trees excluded from static analysis.'
-    ],
-    createdAt: new Date().toISOString(),
-    completedAt: new Date().toISOString()
-  };
-
+  const report = buildReport(snapshot, scanMode);
   return {
-    analysisId: mockReport.id,
+    analysisId: report.id,
     status: 'completed',
     progress: 100,
     currentStep: 'Report ready',
-    quota: {
-      allowed: true,
-      remaining: 2,
-      limit: 3,
-      usageDate: new Date().toISOString().split('T')[0]
+    report
+  };
+}
+
+const lostShare = (c: CategoryScore) => (c.maxScore - c.score) / c.maxScore;
+
+/** Turns a snapshot into a report. Every statement comes from the snapshot or its scores. */
+export function buildReport(snapshot: RepositorySnapshot, scanMode: ScanMode): RepositoryIntelligenceReport {
+  const { evidence, codeFileCount } = snapshot;
+  const meta = evidence.metadata;
+  const scored = computeDeterministicReport(evidence);
+  const categories = Object.values(scored.categories);
+  const now = new Date().toISOString();
+
+  const totalBytes = Object.values(snapshot.languages).reduce((a, b) => a + b, 0);
+  const languageShares = Object.fromEntries(
+    Object.entries(snapshot.languages).map(([name, bytes]) => [name, Math.round((bytes / totalBytes) * 1000) / 10])
+  );
+
+  const strengths = categories
+    .filter(c => c.score / c.maxScore >= 0.7 && c.positiveFindings.length > 0)
+    .sort((a, b) => lostShare(a) - lostShare(b))
+    .slice(0, 3);
+
+  // Worst categories first; the same advice can apply to two categories, so list it once.
+  const seen = new Set<string>();
+  const improvements = [...categories]
+    .sort((a, b) => lostShare(b) - lostShare(a))
+    .flatMap(c => c.recommendations.map((rec, i) => ({ c, rec, missing: c.missingData[i] })))
+    .filter(({ rec }) => !seen.has(rec) && seen.add(rec))
+    .slice(0, 4);
+
+  const best = [...categories].sort((a, b) => lostShare(a) - lostShare(b))[0];
+  const worst = [...categories].sort((a, b) => lostShare(b) - lostShare(a))[0];
+  const kind = meta.primaryLanguage ? `${meta.primaryLanguage} repository` : 'repository';
+  const summary = `${meta.name} is a ${kind} with ${codeFileCount.toLocaleString()} source file${codeFileCount === 1 ? '' : 's'}, scoring ${scored.overallScore}/100. `
+    + (worst.score === worst.maxScore
+      ? 'It passes every check.'
+      : `Strongest area: ${best.categoryTitle} (${best.score}/${best.maxScore}). Most room to improve: ${worst.categoryTitle} (${worst.score}/${worst.maxScore}).`);
+
+  const level = codeFileCount < 50 ? 'Beginner' : codeFileCount < 300 ? 'Intermediate' : codeFileCount < 1500 ? 'Intermediate to Advanced' : 'Advanced';
+  const guide = evidence.filePaths.find(p => /^(\.github\/|docs\/)?contributing(\.\w+)?$/i.test(p));
+
+  return {
+    id: `analysis-${Date.now()}`,
+    owner: meta.owner,
+    repositoryName: meta.name,
+    repositoryUrl: snapshot.repoUrl,
+    analyzedCommitSha: snapshot.commitSha,
+    defaultBranch: snapshot.defaultBranch,
+    scanMode,
+    analysisVersion: '2.0.0',
+    status: evidence.isPartial ? 'partial' : 'completed',
+    overallScore: scored.overallScore,
+    confidence: scored.confidence,
+    metadata: {
+      ...meta,
+      ownerAvatarUrl: snapshot.ownerAvatarUrl,
+      otherLanguages: languageShares,
+      watchers: snapshot.watchers,
+      visibility: 'public',
+      latestCommitDate: meta.updatedAt,
+      defaultBranch: snapshot.defaultBranch,
+      homepage: snapshot.homepage,
+      hasLicense: Boolean(meta.license)
     },
-    report: mockReport
+    categories: scored.categories,
+    summary,
+    projectType: kind,
+    difficultyRating: {
+      level,
+      explanation: `Estimated from codebase size (${codeFileCount.toLocaleString()} source files).`
+    },
+    topStrengths: strengths.map(c => ({
+      title: `${c.categoryTitle} (${c.score}/${c.maxScore})`,
+      description: `${c.positiveFindings.join('. ')}.`,
+      evidenceIds: c.evidenceIds
+    })),
+    priorityImprovements: improvements.map(({ c, rec, missing }) => ({
+      priority: lostShare(c) >= 0.5 ? 'high' : 'medium',
+      title: missing,
+      description: rec,
+      reason: `${c.categoryTitle} scored ${c.score}/${c.maxScore}.`,
+      evidenceIds: []
+    })),
+    securityInsights: {
+      disclaimer: 'This advisory check only looks at which security-related files exist. It does not scan code or dependencies for vulnerabilities.',
+      findings: scored.securityFindings,
+      scanLimitations: snapshot.limitations
+    },
+    contributionGuide: {
+      firstStep: meta.isArchived
+        ? 'This repository is archived and does not accept contributions.'
+        : guide ? `Read ${guide}, then fork and clone the repository.`
+        : meta.hasContributing ? 'Read the owner\'s contribution guidelines on GitHub, then fork and clone the repository.'
+        : 'Read the README, then open an issue describing your idea before starting work.',
+      starterIssues: meta.isArchived ? [] : snapshot.starterIssues
+    },
+    evidenceItems: scored.evidenceItems,
+    scanLimitations: snapshot.limitations,
+    createdAt: now,
+    completedAt: now
   };
 }
 

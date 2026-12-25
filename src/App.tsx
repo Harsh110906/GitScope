@@ -258,7 +258,7 @@ export function App() {
     const urlCheck = parseAndValidateGithubUrl(query);
     if (urlCheck.valid) {
       handleAnalyzeRepositoryUrl(query);
-    } else {
+    } else if (handleSearchAttempt()) {
       setActiveSearchQuery(query);
       setActiveTab('search');
     }
@@ -343,7 +343,6 @@ export function App() {
             setActiveTab={setActiveTab}
             onSearchSubmit={handleSearchSubmit}
             onSelectProjectObj={handleSelectProject}
-            onSearchAttempt={handleSearchAttempt}
           />
         )}
 

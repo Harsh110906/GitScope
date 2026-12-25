@@ -1,20 +1,36 @@
 import { Project, ProfileEvaluation } from '../types';
 import { evaluateProject, expandSearchIntent } from './aiIntelligence';
+import { expandRepoShorthand } from './githubUrlParser';
 
 const GITHUB_API_BASE = 'https://api.github.com';
 
-/**
- * Returns GitHub API headers, including optional Authorization token if set in environment variables
- */
-function getApiHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {
-    'Accept': 'application/vnd.github.v3+json',
-  };
-  const token = import.meta.env.VITE_GITHUB_TOKEN;
-  if (token && token.trim()) {
-    headers['Authorization'] = `Bearer ${token.trim()}`;
+/** Raised when GitHub could not answer, as opposed to answering with no results. */
+export class GithubApiError extends Error {
+  constructor(public status: number) {
+    super(status === 403 || status === 429
+      ? 'GitHub is rate limiting requests right now. Please try again in a few minutes.'
+      : 'Could not load data from GitHub. Please try again.');
   }
-  return headers;
+}
+
+/**
+ * Calls GitHub through our /api/github proxy, which holds the token server-side.
+ * Falls back to a direct unauthenticated call (60 req/hr per visitor) when the
+ * proxy is missing (e.g. `vite dev`), failing, or rate limited.
+ */
+export async function githubFetch(path: string, params: Record<string, string> = {}): Promise<Response> {
+  try {
+    const res = await fetch(`/api/github?${new URLSearchParams({ path, ...params })}`);
+    // Without the function, the SPA rewrite answers with index.html, not JSON.
+    const isJson = res.headers.get('content-type')?.includes('application/json');
+    if (isJson && (res.ok || res.status === 404 || res.status === 422)) return res;
+  } catch {
+    // Proxy unreachable: use the direct call below.
+  }
+  const query = new URLSearchParams(params).toString();
+  return fetch(`${GITHUB_API_BASE}${path}${query ? `?${query}` : ''}`, {
+    headers: { 'Accept': 'application/vnd.github+json' }
+  });
 }
 
 /**
@@ -22,12 +38,12 @@ function getApiHeaders(): Record<string, string> {
  */
 export function parseGithubUrl(urlOrQuery: string): { owner: string; repo: string } | null {
   try {
-    const trimmed = urlOrQuery.trim();
+    const trimmed = expandRepoShorthand(urlOrQuery.trim());
     if (trimmed.includes('github.com')) {
       const urlObj = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
       const parts = urlObj.pathname.split('/').filter(Boolean);
       if (parts.length >= 2) {
-        return { owner: parts[0], repo: parts[1].replace('.git', '') };
+        return { owner: parts[0], repo: parts[1].replace(/\.git$/, '') };
       }
     }
   } catch (err) {
@@ -48,20 +64,17 @@ export async function searchGithubProjects(query: string, domainFilter = 'All Do
   }
 
   try {
-    let apiEndpoint = '';
+    let searchQuery = 'stars:>5000';
     const trimmedQuery = query.trim();
 
-    if (!trimmedQuery || trimmedQuery === 'All Domains') {
-      // Default to top starred repositories if no query is provided
-      apiEndpoint = `${GITHUB_API_BASE}/search/repositories?q=stars:>5000&sort=stars&order=desc&per_page=12`;
-    } else {
+    // Default to top starred repositories if no query is provided
+    if (trimmedQuery && trimmedQuery !== 'All Domains') {
       const intentKeywords = expandSearchIntent(trimmedQuery);
-      const searchQuery = intentKeywords.slice(0, 3).join(' OR ');
-      apiEndpoint = `${GITHUB_API_BASE}/search/repositories?q=${encodeURIComponent(searchQuery)}&sort=stars&order=desc&per_page=12`;
+      searchQuery = intentKeywords.slice(0, 3).join(' OR ');
     }
     
-    const response = await fetch(apiEndpoint, {
-      headers: getApiHeaders()
+    const response = await githubFetch('/search/repositories', {
+      q: searchQuery, sort: 'stars', order: 'desc', per_page: '12'
     });
 
     if (response.ok) {
@@ -95,11 +108,12 @@ export async function searchGithubProjects(query: string, domainFilter = 'All Do
         }
         return processedProjects;
       }
-    } else if (response.status === 403) {
-      console.warn('GitHub API rate limit exceeded. Set VITE_GITHUB_TOKEN to increase rate limits.');
+    } else {
+      throw new GithubApiError(response.status);
     }
   } catch (error) {
     console.error('Failed to search GitHub API:', error);
+    throw error instanceof GithubApiError ? error : new GithubApiError(0);
   }
 
   return [];
@@ -110,9 +124,7 @@ export async function searchGithubProjects(query: string, domainFilter = 'All Do
  */
 export async function fetchGithubRepoDetails(owner: string, repo: string): Promise<Project | null> {
   try {
-    const response = await fetch(`${GITHUB_API_BASE}/repos/${owner}/${repo}`, {
-      headers: getApiHeaders()
-    });
+    const response = await githubFetch(`/repos/${owner}/${repo}`);
     if (response.ok) {
       const item = await response.json();
       return evaluateProject({
@@ -147,8 +159,6 @@ export async function fetchGithubUserProfile(username: string): Promise<ProfileE
   if (!username || !username.trim()) return null;
 
   try {
-    const headers = getApiHeaders();
-    
     let cleanUsername = username.trim().replace(/^@/, '');
     try {
       if (cleanUsername.includes('github.com')) {
@@ -163,7 +173,7 @@ export async function fetchGithubUserProfile(username: string): Promise<ProfileE
     }
     
     // Fetch User Info
-    const userRes = await fetch(`${GITHUB_API_BASE}/users/${encodeURIComponent(cleanUsername)}`, { headers });
+    const userRes = await githubFetch(`/users/${encodeURIComponent(cleanUsername)}`);
     if (!userRes.ok) {
       return null;
     }
@@ -174,7 +184,7 @@ export async function fetchGithubUserProfile(username: string): Promise<ProfileE
     const languageCounts: Record<string, number> = {};
     const topicCounts: Record<string, number> = {};
 
-    const reposRes = await fetch(`${GITHUB_API_BASE}/users/${encodeURIComponent(cleanUsername)}/repos?per_page=100&sort=updated`, { headers });
+    const reposRes = await githubFetch(`/users/${encodeURIComponent(cleanUsername)}/repos`, { per_page: '100', sort: 'updated' });
     if (reposRes.ok) {
       const repos = await reposRes.json();
       if (Array.isArray(repos)) {

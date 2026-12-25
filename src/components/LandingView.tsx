@@ -7,11 +7,10 @@ interface LandingViewProps {
   setActiveTab: (tab: string) => void;
   onSearchSubmit: (query: string) => void;
   onSelectProjectObj: (proj: Project) => void;
-  onSearchAttempt?: () => boolean;
 }
 
 export const LandingView: React.FC<LandingViewProps> = ({
-  setActiveTab, onSearchSubmit, onSelectProjectObj, onSearchAttempt
+  setActiveTab, onSearchSubmit, onSelectProjectObj
 }) => {
   const [queryInput, setQueryInput] = useState('');
   const [topRepos, setTopRepos] = useState<Project[]>([]);
@@ -21,7 +20,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
     let isMounted = true;
     async function loadTrending() {
       setIsLoading(true);
-      const results = await searchGithubProjects('');
+      const results = await searchGithubProjects('').catch(() => []);
       if (isMounted) {
         setTopRepos(results.slice(0, 3));
         setIsLoading(false);
@@ -34,20 +33,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (queryInput.trim()) {
-      if (onSearchAttempt && !onSearchAttempt()) {
-        return;
-      }
       onSearchSubmit(queryInput.trim());
-      setActiveTab('search');
     }
   };
 
   const handleTopicClick = (topic: string) => {
-    if (onSearchAttempt && !onSearchAttempt()) {
-      return;
-    }
     onSearchSubmit(topic);
-    setActiveTab('search');
   };
 
   const quickTopics = [

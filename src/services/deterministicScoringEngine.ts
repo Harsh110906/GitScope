@@ -1,4 +1,4 @@
-import { RepositoryIntelligenceReport, CategoryScore, EvidenceCoverage, FindingConfidence, SecurityFinding } from '../types/repoIntelligenceTypes';
+import { RepositoryIntelligenceReport, CategoryScore, FindingConfidence, SecurityFinding } from '../types/repoIntelligenceTypes';
 
 export interface RawRepoEvidence {
   metadata: {
@@ -8,9 +8,11 @@ export interface RawRepoEvidence {
     stars: number;
     forks: number;
     openIssues: number;
+    /** Date of the latest commit */
     updatedAt: string;
     createdAt: string;
     primaryLanguage: string;
+    /** Empty when the repository has no license */
     license: string;
     topics: string[];
     isArchived: boolean;
@@ -20,15 +22,78 @@ export interface RawRepoEvidence {
     hasSecurityPolicy: boolean;
   };
   filePaths: string[];
+  /** Undefined when the README is missing or could not be read */
   readmeContent?: string;
-  contributingContent?: string;
-  packageManifestContent?: string;
   workflows: string[];
   testFiles: string[];
   lockfiles: string[];
-  scannedFileCount: number;
-  totalScanBytes: number;
+  manifests: string[];
+  codeFiles: string[];
+  /** True when GitHub could not list every file, so "not found" is not certain */
+  isPartial?: boolean;
 }
+
+const CONTRIBUTING_REC = 'Add CONTRIBUTING.md explaining setup, PR workflow, and coding standards';
+
+/** Collects the checks of one category. missingData[i] always pairs with recommendations[i]. */
+class CategoryBuilder {
+  private score = 0;
+  private total = 0;
+  private available = 0;
+  private evidenceIds: string[] = [];
+  private positives: string[] = [];
+  private missing: string[] = [];
+  private recs: string[] = [];
+
+  constructor(
+    private category: CategoryScore['category'],
+    private title: string,
+    private maxScore: number,
+    private isPartial: boolean
+  ) {}
+
+  pass(points: number, finding: string, evidenceId?: string) {
+    this.count(points);
+    this.positives.push(finding);
+    if (evidenceId) this.evidenceIds.push(evidenceId);
+  }
+
+  fail(points: number, finding: string, recommendation: string) {
+    this.count(points);
+    this.missing.push(finding);
+    this.recs.push(recommendation);
+  }
+
+  /** The check could not be made; it earns nothing and lowers evidence coverage. */
+  skip() {
+    this.total++;
+  }
+
+  private count(points: number) {
+    this.total++;
+    this.available++;
+    this.score += points;
+  }
+
+  build(timestamp: string): CategoryScore {
+    const percentage = Math.round((this.available / this.total) * 100);
+    return {
+      category: this.category,
+      categoryTitle: this.title,
+      score: Math.min(this.maxScore, this.score),
+      maxScore: this.maxScore,
+      confidence: percentage < 60 ? 'low' : percentage < 100 || this.isPartial ? 'medium' : 'high',
+      evidenceCoverage: { availableChecks: this.available, totalChecks: this.total, percentage },
+      evidenceIds: this.evidenceIds,
+      positiveFindings: this.positives,
+      missingData: this.missing,
+      recommendations: this.recs,
+      scanTimestamp: timestamp
+    };
+  }
+}
+
+const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 
 export function computeDeterministicReport(evidence: RawRepoEvidence): {
   overallScore: number;
@@ -38,365 +103,168 @@ export function computeDeterministicReport(evidence: RawRepoEvidence): {
   evidenceItems: RepositoryIntelligenceReport['evidenceItems'];
 } {
   const nowIso = new Date().toISOString();
-  const evidenceItems: RepositoryIntelligenceReport['evidenceItems'] = [];
-  let evIdCounter = 1;
-
-  const addEv = (category: string, title: string, detail: string, filePath?: string, lineNumber?: number, snippet?: string): string => {
-    const id = `EV-${category.substring(0, 3).toUpperCase()}-${String(evIdCounter++).padStart(2, '0')}`;
-    evidenceItems.push({ id, category, title, detail, filePath, lineNumber, snippet });
-    return id;
-  };
-
+  const isPartial = Boolean(evidence.isPartial);
   const meta = evidence.metadata;
-  const paths = evidence.filePaths;
-  const hasSrc = paths.some(p => p.startsWith('src/') || p.startsWith('lib/') || p.startsWith('pkg/'));
-  const hasTests = evidence.testFiles.length > 0;
-  const hasCI = evidence.workflows.length > 0;
-  const hasLock = evidence.lockfiles.length > 0;
-
-  // ── 1. DOCUMENTATION QUALITY (20 pts) ──
-  let docScore = 0;
-  const docEvIds: string[] = [];
-  const docPositives: string[] = [];
-  const docMissing: string[] = [];
-  const docRecs: string[] = [];
-
-  if (meta.hasReadme) {
-    docScore += 6;
-    docPositives.push('Repository includes a README file');
-    docEvIds.push(addEv('Documentation', 'README File Present', 'README.md exists in repository root', 'README.md'));
-  } else {
-    docMissing.push('Missing README file');
-    docRecs.push('Create a comprehensive README.md describing the project, installation, and usage');
-  }
-
-  if (meta.license && meta.license !== 'NOASSERTION' && meta.license !== 'None') {
-    docScore += 4;
-    docPositives.push(`Open source license detected (${meta.license})`);
-    docEvIds.push(addEv('Documentation', 'License Available', `Project licensed under ${meta.license}`));
-  } else {
-    docMissing.push('No explicit open-source license detected');
-    docRecs.push('Add an open-source LICENSE file (e.g. MIT, Apache 2.0)');
-  }
-
-  if (meta.hasContributing) {
-    docScore += 4;
-    docPositives.push('Includes contribution guidelines (CONTRIBUTING.md)');
-    docEvIds.push(addEv('Documentation', 'Contribution Guide Present', 'CONTRIBUTING.md is present', 'CONTRIBUTING.md'));
-  } else {
-    docMissing.push('No CONTRIBUTING.md file detected');
-    docRecs.push('Add CONTRIBUTING.md explaining setup, PR workflows, and coding standards');
-  }
-
-  if (evidence.readmeContent) {
-    const readmeLower = evidence.readmeContent.toLowerCase();
-    if (readmeLower.includes('install') || readmeLower.includes('getting started')) {
-      docScore += 3;
-      docPositives.push('README contains installation instructions');
-    } else {
-      docMissing.push('README lacks explicit installation instructions');
-      docRecs.push('Add a "Getting Started" section with step-by-step setup commands');
-    }
-    if (readmeLower.includes('example') || readmeLower.includes('usage')) {
-      docScore += 3;
-      docPositives.push('README contains usage examples');
-    } else {
-      docMissing.push('README lacks code examples or usage demonstrations');
-      docRecs.push('Include code snippets or screenshots demonstrating usage');
-    }
-  } else {
-    docScore += 2; // Baseline fallback
-  }
-
-  docScore = Math.min(20, docScore);
-
-  const docCategory: CategoryScore = {
-    category: 'documentation',
-    categoryTitle: 'Documentation Quality',
-    score: docScore,
-    maxScore: 20,
-    confidence: meta.hasReadme ? 'high' : 'medium',
-    evidenceCoverage: { availableChecks: meta.hasReadme ? 5 : 2, totalChecks: 5, percentage: meta.hasReadme ? 100 : 40 },
-    evidenceIds: docEvIds,
-    positiveFindings: docPositives,
-    missingData: docMissing,
-    recommendations: docRecs,
-    scanTimestamp: nowIso
-  };
-
-  // ── 2. CODE ORGANIZATION (20 pts) ──
-  let orgScore = 0;
-  const orgEvIds: string[] = [];
-  const orgPositives: string[] = [];
-  const orgMissing: string[] = [];
-  const orgRecs: string[] = [];
-
-  if (hasSrc) {
-    orgScore += 8;
-    orgPositives.push('Clean directory separation between source code and configuration');
-    orgEvIds.push(addEv('Code Organization', 'Structured Source Directory', 'Source files grouped under src/, lib/, or pkg/'));
-  } else {
-    orgMissing.push('Source files scattered in repository root');
-    orgRecs.push('Move core implementation files into dedicated src/ or lib/ directories');
-  }
-
-  if (paths.some(p => p.includes('config') || p.includes('.env') || p.includes('tsconfig') || p.includes('package.json'))) {
-    orgScore += 6;
-    orgPositives.push('Explicit environment and configuration management detected');
-  }
-
-  if (paths.length > 10) {
-    orgScore += 6;
-    orgPositives.push('Modular multi-file structure');
-  } else {
-    orgScore += 4;
-    orgMissing.push('Small number of repository files');
-  }
-
-  orgScore = Math.min(20, orgScore);
-
-  const orgCategory: CategoryScore = {
-    category: 'code_organization',
-    categoryTitle: 'Code Organization',
-    score: orgScore,
-    maxScore: 20,
-    confidence: 'high',
-    evidenceCoverage: { availableChecks: 4, totalChecks: 4, percentage: 100 },
-    evidenceIds: orgEvIds,
-    positiveFindings: orgPositives,
-    missingData: orgMissing,
-    recommendations: orgRecs,
-    scanTimestamp: nowIso
-  };
-
-  // ── 3. MAINTENANCE & PROJECT HEALTH (15 pts) ──
-  let maintScore = 0;
-  const maintEvIds: string[] = [];
-  const maintPositives: string[] = [];
-  const maintMissing: string[] = [];
-  const maintRecs: string[] = [];
-
-  const daysSinceUpdate = (Date.now() - new Date(meta.updatedAt).getTime()) / (1000 * 3600 * 24);
-
-  if (daysSinceUpdate <= 30) {
-    maintScore += 7;
-    maintPositives.push(`Actively maintained (Updated ${Math.round(daysSinceUpdate)} days ago)`);
-    maintEvIds.push(addEv('Maintenance', 'Active Commits', `Last updated ${Math.round(daysSinceUpdate)} days ago`));
-  } else if (daysSinceUpdate <= 90) {
-    maintScore += 5;
-    maintPositives.push('Moderately active development in recent months');
-  } else {
-    maintScore += 2;
-    maintMissing.push(`Repository inactive for ${Math.round(daysSinceUpdate)} days`);
-    maintRecs.push('Review open issues and publish recent maintenance release tags');
-  }
-
-  if (meta.stars > 50) {
-    maintScore += 4;
-    maintPositives.push(`Strong community engagement (${meta.stars.toLocaleString()} stars, ${meta.forks.toLocaleString()} forks)`);
-  } else {
-    maintScore += 2;
-  }
-
-  if (!meta.isArchived) {
-    maintScore += 4;
-    maintPositives.push('Repository is active and accepting contributions');
-  } else {
-    maintMissing.push('Repository has been archived by owner');
-  }
-
-  maintScore = Math.min(15, maintScore);
-
-  const maintCategory: CategoryScore = {
-    category: 'maintenance',
-    categoryTitle: 'Maintenance & Project Health',
-    score: maintScore,
-    maxScore: 15,
-    confidence: 'high',
-    evidenceCoverage: { availableChecks: 4, totalChecks: 4, percentage: 100 },
-    evidenceIds: maintEvIds,
-    positiveFindings: maintPositives,
-    missingData: maintMissing,
-    recommendations: maintRecs,
-    scanTimestamp: nowIso
-  };
-
-  // ── 4. TESTING & CI/CD (15 pts) ──
-  let testScore = 0;
-  const testEvIds: string[] = [];
-  const testPositives: string[] = [];
-  const testMissing: string[] = [];
-  const testRecs: string[] = [];
-
-  if (hasTests) {
-    testScore += 8;
-    testPositives.push(`Automated test suite detected (${evidence.testFiles.length} test files found)`);
-    testEvIds.push(addEv('Testing', 'Automated Test Files', `Found test files: ${evidence.testFiles.slice(0, 3).join(', ')}`));
-  } else {
-    testMissing.push('No automated test directory or test files detected');
-    testRecs.push('Add unit test suites covering core business logic (e.g., Vitest, Jest, PyTest, Go test)');
-  }
-
-  if (hasCI) {
-    testScore += 7;
-    testPositives.push(`CI/CD GitHub Actions workflows detected (${evidence.workflows.length} workflows)`);
-    testEvIds.push(addEv('CI/CD', 'GitHub Actions Workflows', `Workflows: ${evidence.workflows.slice(0, 2).join(', ')}`));
-  } else {
-    testMissing.push('No GitHub Actions workflows configured');
-    testRecs.push('Add GitHub Actions workflow (.github/workflows/ci.yml) for automated building and testing');
-  }
-
-  testScore = Math.min(15, testScore);
-
-  const testCategory: CategoryScore = {
-    category: 'testing_cicd',
-    categoryTitle: 'Testing & CI/CD Maturity',
-    score: testScore,
-    maxScore: 15,
-    confidence: hasTests || hasCI ? 'high' : 'medium',
-    evidenceCoverage: { availableChecks: 3, totalChecks: 3, percentage: 100 },
-    evidenceIds: testEvIds,
-    positiveFindings: testPositives,
-    missingData: testMissing,
-    recommendations: testRecs,
-    scanTimestamp: nowIso
-  };
-
-  // ── 5. SECURITY & DEPENDENCY INSIGHTS (15 pts) ──
-  let secScore = 0;
-  const secEvIds: string[] = [];
-  const secPositives: string[] = [];
-  const secMissing: string[] = [];
-  const secRecs: string[] = [];
+  const evidenceItems: RepositoryIntelligenceReport['evidenceItems'] = [];
   const securityFindings: SecurityFinding[] = [];
 
-  if (hasLock) {
-    secScore += 6;
-    secPositives.push(`Dependency lockfile present (${evidence.lockfiles.join(', ')})`);
-    secEvIds.push(addEv('Security', 'Lockfile Verification', `Lockfiles present: ${evidence.lockfiles.join(', ')}`));
+  const addEv = (category: string, title: string, detail: string, filePath?: string): string => {
+    const id = `EV-${category.substring(0, 3).toUpperCase()}-${String(evidenceItems.length + 1).padStart(2, '0')}`;
+    evidenceItems.push({ id, category, title, detail, filePath });
+    return id;
+  };
+  const findFile = (re: RegExp) => evidence.filePaths.find(p => re.test(p));
+  const sample = (files: string[]) => files.slice(0, 3).join(', ') + (files.length > 3 ? ', …' : '');
+
+  // ── 1. DOCUMENTATION (6 + 4 + 4 + 3 + 3 = 20) ──
+  const doc = new CategoryBuilder('documentation', 'Documentation Quality', 20, isPartial);
+  if (meta.hasReadme) {
+    doc.pass(6, 'Repository includes a README file', addEv('Documentation', 'README present', 'GitHub serves a README for this repository', findFile(/^(\.github\/|docs\/)?readme(\.\w+)?$/i)));
   } else {
-    secMissing.push('Missing dependency lockfile (package-lock.json, yarn.lock, Cargo.lock, etc.)');
-    secRecs.push('Commit a lockfile to ensure deterministic reproducible builds and prevent dependency hijacking');
+    doc.fail(0, 'Missing README file', 'Create a README describing the project, installation, and usage');
+  }
+  if (meta.license) {
+    doc.pass(4, `License detected (${meta.license})`, addEv('Documentation', 'License present', `Licensed under: ${meta.license}`, findFile(/^(licen[sc]e|copying)(\.\w+)?$/i)));
+  } else {
+    doc.fail(0, 'No license detected', 'Add a LICENSE file (e.g. MIT, Apache 2.0) so others know how they may use the code');
+  }
+  if (meta.hasContributing) {
+    const file = findFile(/^(\.github\/|docs\/)?contributing(\.\w+)?$/i);
+    doc.pass(4, 'Contribution guidelines available', addEv('Documentation', 'Contribution guide present', file ? 'Found in this repository' : 'Provided by the owner\'s shared .github repository', file));
+  } else {
+    doc.fail(0, 'No CONTRIBUTING.md found', CONTRIBUTING_REC);
+  }
+  if (evidence.readmeContent !== undefined) {
+    if (/\binstall|getting started|quick ?start|\bsetup\b/i.test(evidence.readmeContent)) doc.pass(3, 'README covers installation or getting started');
+    else doc.fail(0, 'README has no installation or getting-started section', 'Add a "Getting Started" section with step-by-step setup commands');
+    if (/\bexamples?\b|\busage\b|```/i.test(evidence.readmeContent)) doc.pass(3, 'README includes usage or code examples');
+    else doc.fail(0, 'README has no usage examples', 'Include code snippets or screenshots demonstrating usage');
+  } else if (meta.hasReadme) {
+    doc.skip();
+    doc.skip();
+  } else {
+    doc.fail(0, 'No installation instructions', 'Document how to install and run the project');
+    doc.fail(0, 'No usage examples', 'Include code snippets or screenshots demonstrating usage');
+  }
+
+  // ── 2. CODE ORGANIZATION (8 + 6 + 6 = 20) ──
+  const org = new CategoryBuilder('code_organization', 'Code Organization', 20, isPartial);
+  const nested = evidence.codeFiles.filter(p => p.includes('/')).length;
+  if (evidence.codeFiles.length === 0) {
+    org.fail(0, 'No source code files found', 'If this is a code project, commit its source files');
+  } else if (nested / evidence.codeFiles.length >= 0.5) {
+    org.pass(8, `${plural(nested, 'source file')} organized in directories`, addEv('Code Organization', 'Structured source tree', `${nested.toLocaleString()} of ${plural(evidence.codeFiles.length, 'source file')} are inside directories`));
+  } else {
+    org.fail(0, 'Most source files sit in the repository root', 'Move implementation files into a dedicated source directory');
+  }
+  if (evidence.manifests.length > 0) {
+    org.pass(6, 'Project manifest present', addEv('Code Organization', 'Project manifest', `Found: ${sample(evidence.manifests)}`, evidence.manifests[0]));
+  } else {
+    org.fail(0, 'No recognized dependency or build manifest', 'Add a manifest (e.g. package.json, pyproject.toml, go.mod) so the project can be built consistently');
+  }
+  if (evidence.codeFiles.length > 10) org.pass(6, 'Code is split across multiple files');
+  else if (evidence.codeFiles.length > 0) org.fail(evidence.codeFiles.length > 1 ? 3 : 0, `Only ${plural(evidence.codeFiles.length, 'source file')}`, 'As the project grows, split it into focused modules');
+
+  // ── 3. MAINTENANCE (7 + 4 + 4 = 15) ──
+  const maint = new CategoryBuilder('maintenance', 'Maintenance & Project Health', 15, false);
+  const days = Math.max(0, Math.floor((Date.now() - new Date(meta.updatedAt).getTime()) / 86_400_000));
+  const lastCommit = days === 0 ? 'Last commit today' : `Last commit ${plural(days, 'day')} ago`;
+  if (days <= 90) {
+    maint.pass(days <= 30 ? 7 : 5, lastCommit, addEv('Maintenance', 'Recent commits', `${lastCommit} (${meta.updatedAt.slice(0, 10)})`));
+  } else {
+    maint.fail(days <= 365 ? 2 : 0, lastCommit, 'Review open issues and publish a maintenance release, or state the project status in the README');
+  }
+  const community = `${plural(meta.stars, 'star')}, ${plural(meta.forks, 'fork')}`;
+  if (meta.stars > 50) maint.pass(4, `Community adoption (${community})`, addEv('Maintenance', 'Community adoption', community));
+  else maint.fail(meta.stars >= 5 ? 2 : 0, `Limited community adoption so far (${community})`, 'Share the project where its users are and ask early users for feedback');
+  if (!meta.isArchived) maint.pass(4, 'Repository is not archived');
+  else maint.fail(0, 'Repository has been archived by its owner', 'Look for a maintained fork or successor before depending on this project');
+
+  // ── 4. TESTING & CI/CD (8 + 7 = 15) ──
+  const test = new CategoryBuilder('testing_cicd', 'Testing & CI/CD Maturity', 15, isPartial);
+  if (evidence.testFiles.length > 0) {
+    test.pass(8, `${plural(evidence.testFiles.length, 'test file')} found`, addEv('Testing', 'Automated test files', `Found: ${sample(evidence.testFiles)}`, evidence.testFiles[0]));
+  } else if (isPartial) {
+    test.skip();
+  } else {
+    test.fail(0, 'No test files found', 'Add automated tests covering the core logic');
+  }
+  if (evidence.workflows.length > 0) {
+    test.pass(7, `${plural(evidence.workflows.length, 'CI configuration file')} found`, addEv('CI/CD', 'CI configuration', `Found: ${sample(evidence.workflows)}`, evidence.workflows[0]));
+  } else {
+    test.fail(0, 'No CI configuration found in the usual places', 'Add a GitHub Actions workflow that builds and tests every pull request');
+  }
+
+  // ── 5. SECURITY & DEPENDENCIES (6 + 5 + 4 = 15) ──
+  const sec = new CategoryBuilder('security', 'Security & Dependency Insights', 15, isPartial);
+  if (evidence.lockfiles.length > 0) {
+    sec.pass(6, `Dependency lockfile present (${sample(evidence.lockfiles)})`, addEv('Security', 'Lockfile present', `Found: ${sample(evidence.lockfiles)}`, evidence.lockfiles[0]));
+  } else if (evidence.manifests.length === 0) {
+    sec.pass(6, 'No dependency manifest, so no lockfile is needed');
+  } else if (isPartial) {
+    sec.skip();
+  } else {
+    sec.fail(0, 'No dependency lockfile found', 'Commit a lockfile so builds use the same dependency versions');
     securityFindings.push({
       id: 'SEC-FINDING-01',
       title: 'Missing Dependency Lockfile',
-      severity: 'medium',
+      severity: 'low',
       confidence: 'high',
       status: 'confirmed_by_rule',
-      description: 'Repository lacks a locked dependency manifest, making builds susceptible to supply-chain drift.',
+      description: 'Dependencies are declared but not pinned, so installs can differ over time. Some libraries leave lockfiles out on purpose.',
       evidenceIds: [],
-      filePath: null,
+      filePath: evidence.manifests[0],
       lineNumber: null,
-      redactedEvidence: 'No package-lock.json, yarn.lock, pnpm-lock.yaml, or Cargo.lock detected',
-      recommendation: 'Generate and commit a lockfile to pin exact dependency versions.'
+      redactedEvidence: `Manifest found (${evidence.manifests[0]}), but no matching lockfile`,
+      recommendation: 'Commit a lockfile, especially if this is an application.'
     });
   }
-
   if (meta.hasSecurityPolicy) {
-    secScore += 5;
-    secPositives.push('SECURITY.md vulnerability disclosure policy present');
-    secEvIds.push(addEv('Security', 'Security Policy Present', 'SECURITY.md is present', 'SECURITY.md'));
+    const file = findFile(/^(\.github\/|docs\/)?security(\.\w+)?$/i);
+    sec.pass(5, 'Security policy present', addEv('Security', 'Security policy present', 'Explains how to report vulnerabilities', file));
   } else {
-    secMissing.push('No SECURITY.md policy file detected');
-    secRecs.push('Add SECURITY.md outlining how security vulnerabilities should be privately reported');
+    sec.fail(0, 'No SECURITY.md in this repository', 'Add SECURITY.md explaining how to report vulnerabilities privately');
     securityFindings.push({
       id: 'SEC-FINDING-02',
       title: 'Missing Security Policy (SECURITY.md)',
       severity: 'informational',
       confidence: 'high',
       status: 'confirmed_by_rule',
-      description: 'Without a security policy, security researchers may disclose vulnerabilities publicly.',
+      description: 'Without a security policy, researchers may not know how to report vulnerabilities privately.',
       evidenceIds: [],
       filePath: null,
       lineNumber: null,
-      redactedEvidence: 'No SECURITY.md detected in root directory',
-      recommendation: 'Add a SECURITY.md file detailing responsible disclosure contacts.'
+      redactedEvidence: 'No SECURITY file in the root, .github/ or docs/ directories',
+      recommendation: 'Add a SECURITY.md file with private disclosure contacts.'
     });
   }
+  if (evidence.workflows.length > 0) sec.pass(4, 'Changes can be checked automatically by CI');
+  else sec.fail(0, 'No automated checks on changes', 'Run tests and dependency checks in CI');
 
-  if (hasCI) {
-    // Check if workflows use pinned tags
-    secScore += 4;
-    secPositives.push('CI/CD build pipeline configuration present');
-  } else {
-    secScore += 2;
-  }
+  // ── 6. CONTRIBUTION READINESS (6 + 4 + 5 = 15) ──
+  const contrib = new CategoryBuilder('contribution', 'Contribution Readiness', 15, false);
+  if (meta.hasContributing) contrib.pass(6, 'Contributor guide available');
+  else contrib.fail(0, 'No CONTRIBUTING.md found', CONTRIBUTING_REC);
+  if (meta.hasCodeOfConduct) contrib.pass(4, 'Code of Conduct available');
+  else contrib.fail(0, 'No Code of Conduct found', 'Add CODE_OF_CONDUCT.md to set community expectations');
+  if (meta.isArchived) contrib.fail(0, 'Archived repositories do not accept contributions', 'Contribute to a maintained fork or successor instead');
+  else if (meta.openIssues > 0) contrib.pass(5, `${plural(meta.openIssues, 'open issue')} and pull requests to join`);
+  else contrib.fail(2, 'No open issues to pick up', 'Open a few well-described issues to invite contributions');
 
-  secScore = Math.min(15, secScore);
-
-  const secCategory: CategoryScore = {
-    category: 'security',
-    categoryTitle: 'Security & Dependency Insights',
-    score: secScore,
-    maxScore: 15,
-    confidence: 'high',
-    evidenceCoverage: { availableChecks: 4, totalChecks: 4, percentage: 100 },
-    evidenceIds: secEvIds,
-    positiveFindings: secPositives,
-    missingData: secMissing,
-    recommendations: secRecs,
-    scanTimestamp: nowIso
+  const categories = {
+    documentation: doc.build(nowIso),
+    codeOrganization: org.build(nowIso),
+    maintenance: maint.build(nowIso),
+    testingCicd: test.build(nowIso),
+    security: sec.build(nowIso),
+    contribution: contrib.build(nowIso)
   };
-
-  // ── 6. CONTRIBUTION READINESS (15 pts) ──
-  let contribScore = 0;
-  const contribEvIds: string[] = [];
-  const contribPositives: string[] = [];
-  const contribMissing: string[] = [];
-  const contribRecs: string[] = [];
-
-  if (meta.hasContributing) {
-    contribScore += 6;
-    contribPositives.push('Includes contributor setup guide (CONTRIBUTING.md)');
-  } else {
-    contribMissing.push('No CONTRIBUTING.md guide');
-  }
-
-  if (meta.hasCodeOfConduct) {
-    contribScore += 4;
-    contribPositives.push('Includes community Code of Conduct (CODE_OF_CONDUCT.md)');
-  } else {
-    contribMissing.push('No Code of Conduct file detected');
-    contribRecs.push('Add CODE_OF_CONDUCT.md to set welcoming community expectations');
-  }
-
-  if (meta.openIssues > 0) {
-    contribScore += 5;
-    contribPositives.push(`Open contribution surface (${meta.openIssues} open issues)`);
-  } else {
-    contribScore += 3;
-  }
-
-  contribScore = Math.min(15, contribScore);
-
-  const contribCategory: CategoryScore = {
-    category: 'contribution',
-    categoryTitle: 'Contribution Readiness',
-    score: contribScore,
-    maxScore: 15,
-    confidence: 'high',
-    evidenceCoverage: { availableChecks: 3, totalChecks: 3, percentage: 100 },
-    evidenceIds: contribEvIds,
-    positiveFindings: contribPositives,
-    missingData: contribMissing,
-    recommendations: contribRecs,
-    scanTimestamp: nowIso
-  };
-
-  // Compute Overall Score (Sum of 6 categories = 100)
-  const overallScore = docScore + orgScore + maintScore + testScore + secScore + contribScore;
+  const all = Object.values(categories);
 
   return {
-    overallScore,
-    confidence: 'high',
-    categories: {
-      documentation: docCategory,
-      codeOrganization: orgCategory,
-      maintenance: maintCategory,
-      testingCicd: testCategory,
-      security: secCategory,
-      contribution: contribCategory
-    },
+    overallScore: all.reduce((sum, c) => sum + c.score, 0),
+    confidence: all.some(c => c.confidence === 'low') ? 'low' : all.some(c => c.confidence === 'medium') ? 'medium' : 'high',
+    categories,
     securityFindings,
     evidenceItems
   };

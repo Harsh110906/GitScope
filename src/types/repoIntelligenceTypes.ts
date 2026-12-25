@@ -54,17 +54,6 @@ export interface SecurityFinding {
   recommendation: string;
 }
 
-export interface ContributionRecommendation {
-  id: string;
-  title: string;
-  difficulty: 'Beginner' | 'Beginner to Intermediate' | 'Intermediate' | 'Intermediate to Advanced' | 'Advanced';
-  matchScore: number; // 0 - 100
-  explanation: string;
-  suggestedFiles: string[];
-  estimatedEffort: string; // e.g. "2-4 hours"
-  priority: 'high' | 'medium' | 'low';
-}
-
 export interface UserProfilePreferences {
   experienceLevel?: 'beginner' | 'intermediate' | 'advanced';
   languages?: string[];
@@ -158,11 +147,8 @@ export interface RepositoryIntelligenceReport {
   // Personalized Contribution Guidance
   contributionGuide: {
     firstStep: string;
-    requiredSkills: string[];
-    recommendedFiles: string[];
-    learningOpportunities: string[];
-    isBeginnerFriendly: boolean;
-    personalizedMatches?: ContributionRecommendation[];
+    /** Open issues the maintainers labelled "good first issue" */
+    starterIssues: { number: number; title: string; url: string; comments: number }[];
   };
 
   // Scan Evidence & Limitations

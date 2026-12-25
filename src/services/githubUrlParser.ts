@@ -8,12 +8,17 @@ export interface ParsedGithubRepo {
   canonicalUrl: string;
 }
 
+/** Turns `owner/repo` into a full GitHub URL; returns anything else unchanged. */
+export function expandRepoShorthand(input: string): string {
+  return /^[\w-]+\/[\w.-]+$/.test(input) ? `https://github.com/${input}` : input;
+}
+
 export function parseAndValidateGithubUrl(urlOrQuery: string): { valid: boolean; parsed?: ParsedGithubRepo; error?: string } {
   if (!urlOrQuery || !urlOrQuery.trim()) {
     return { valid: false, error: 'Please enter a GitHub repository URL.' };
   }
 
-  const trimmed = urlOrQuery.trim();
+  const trimmed = expandRepoShorthand(urlOrQuery.trim());
   let urlObj: URL;
 
   try {
@@ -38,7 +43,7 @@ export function parseAndValidateGithubUrl(urlOrQuery: string): { valid: boolean;
   }
 
   const owner = parts[0].toLowerCase().trim();
-  const repo = parts[1].replace('.git', '').toLowerCase().trim();
+  const repo = parts[1].replace(/\.git$/, '').toLowerCase().trim();
 
   // Validate owner and repo against valid GitHub naming rules
   const nameRegex = /^[a-z0-9_.-]+$/;

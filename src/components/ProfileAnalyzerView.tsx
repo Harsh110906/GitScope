@@ -179,7 +179,7 @@ export const ProfileAnalyzerView: React.FC<ProfileAnalyzerViewProps> = ({
           <CircleAlert className="w-10 h-10 text-gh-fgSubtle mx-auto" />
           <h3 className="font-semibold text-gh-fg">GitHub User Not Found or Rate Limited</h3>
           <p className="text-xs text-gh-fgMuted max-w-md mx-auto">
-            Please check the username spelling or supply a <code className="bg-gh-bg px-1 py-0.5 rounded border border-gh-border font-mono text-[11px]">VITE_GITHUB_TOKEN</code> to increase API rate limits.
+            Please check the username spelling. If it is correct, GitHub may be rate limiting requests, so try again in a few minutes.
           </p>
         </div>
       ) : (

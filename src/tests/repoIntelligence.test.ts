@@ -72,13 +72,30 @@ export function runRepositoryIntelligenceTests(): { passed: number; failed: numb
     workflows: ['.github/workflows/ci.yml'],
     testFiles: ['tests/app.test.ts'],
     lockfiles: ['package-lock.json'],
-    scannedFileCount: 6,
-    totalScanBytes: 15000
+    manifests: ['package.json'],
+    codeFiles: ['src/App.tsx', 'tests/app.test.ts']
   });
 
   assert(mockReport.overallScore > 70 && mockReport.overallScore <= 100, 'Deterministic score calculation in expected high range');
   assert(mockReport.categories.documentation.evidenceCoverage.percentage === 100, 'Evidence coverage calculation');
   assert(mockReport.categories.security.score > 0, 'Security score calculation with lockfile and policy');
+
+  const bareReport = computeDeterministicReport({
+    metadata: {
+      name: 'bare', owner: 'test-owner', description: '', stars: 0, forks: 0, openIssues: 0,
+      updatedAt: '2020-01-01T00:00:00Z', createdAt: '2020-01-01T00:00:00Z', primaryLanguage: 'Python',
+      license: '', topics: [], isArchived: false,
+      hasReadme: false, hasContributing: false, hasCodeOfConduct: false, hasSecurityPolicy: false
+    },
+    filePaths: ['main.py', 'requirements.txt'],
+    workflows: [], testFiles: [], lockfiles: [], manifests: ['requirements.txt'], codeFiles: ['main.py']
+  });
+  assert(bareReport.overallScore < 20, 'Bare repository scores low');
+  assert(bareReport.categories.testingCicd.score === 0, 'No testing points without tests or CI');
+  assert(
+    Object.values(bareReport.categories).every(c => c.missingData.length === c.recommendations.length),
+    'Every gap has a matching recommendation'
+  );
 
   return { passed, failed, log };
 }

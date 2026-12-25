@@ -32,19 +32,11 @@ export const RepositoryIntelligenceView: React.FC<RepositoryIntelligenceViewProp
   onAnalyzeUrl, onSaveReport, isSaved = false, onOpenAuth, onGoBack
 }) => {
   const [urlInput, setUrlInput] = useState('');
-  const [scanMode, setScanMode] = useState<ScanMode>('standard');
-
-  // Personalized Contribution Form state
-  const [userSkillLevel, setUserSkillLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('intermediate');
-  const [selectedLang, setSelectedLang] = useState('TypeScript');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (urlInput.trim()) {
-      onAnalyzeUrl(urlInput.trim(), scanMode, {
-        experienceLevel: userSkillLevel,
-        languages: [selectedLang]
-      });
+      onAnalyzeUrl(urlInput.trim());
     }
   };
 
@@ -77,7 +69,7 @@ export const RepositoryIntelligenceView: React.FC<RepositoryIntelligenceViewProp
         <AnalysisErrorState
           code={errorCode}
           message={errorMessage}
-          onRetry={() => urlInput && onAnalyzeUrl(urlInput, scanMode)}
+          onRetry={() => urlInput && onAnalyzeUrl(urlInput)}
           onGoBack={onGoBack}
           onOpenAuth={onOpenAuth}
         />
@@ -113,16 +105,6 @@ export const RepositoryIntelligenceView: React.FC<RepositoryIntelligenceViewProp
             </div>
             
             <div className="flex items-center gap-2">
-              <select
-                value={scanMode}
-                onChange={(e) => setScanMode(e.target.value as ScanMode)}
-                className="gh-input text-xs py-1 px-2 flex-1 sm:flex-none cursor-pointer"
-              >
-                <option value="quick">Quick Scan</option>
-                <option value="standard">Standard Scan</option>
-                <option value="deep">Deep Scan</option>
-              </select>
-
               <button type="submit" className="gh-btn-primary shrink-0 text-xs py-1.5 px-3.5 justify-center">
                 Analyze
               </button>
@@ -218,11 +200,11 @@ export const RepositoryIntelligenceView: React.FC<RepositoryIntelligenceViewProp
               </div>
               <div className="flex items-center gap-1.5">
                 <AlertCircle className="w-4 h-4 text-gh-warning shrink-0" />
-                <span className="font-semibold text-gh-fg">{report.metadata.openIssues.toLocaleString()}</span> open issues
+                <span className="font-semibold text-gh-fg">{report.metadata.openIssues.toLocaleString()}</span> open issues & PRs
               </div>
               <div className="flex items-center gap-1.5 font-mono text-[11px] truncate">
                 <GitBranch className="w-4 h-4 text-gh-accent shrink-0" />
-                <span className="truncate">{report.defaultBranch} ({report.analyzedCommitSha.substring(0, 7)})</span>
+                <span className="truncate">{report.defaultBranch}{report.analyzedCommitSha && ` (${report.analyzedCommitSha.substring(0, 7)})`}</span>
               </div>
             </div>
           </div>
@@ -241,12 +223,12 @@ export const RepositoryIntelligenceView: React.FC<RepositoryIntelligenceViewProp
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3 bg-gh-bg rounded-md border border-gh-borderMuted">
                 <div>
-                  <div className="text-[11px] text-gh-fgSubtle">Difficulty Level</div>
-                  <div className="font-semibold text-xs text-gh-fg mt-0.5">{report.difficultyRating.level}</div>
+                  <div className="text-[11px] text-gh-fgSubtle">Difficulty (by size)</div>
+                  <div className="font-semibold text-xs text-gh-fg mt-0.5" title={report.difficultyRating.explanation}>{report.difficultyRating.level}</div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-gh-fgSubtle">Scan Mode</div>
-                  <div className="font-semibold text-xs text-gh-accent mt-0.5 uppercase">{report.scanMode} Scan</div>
+                  <div className="text-[11px] text-gh-fgSubtle">Last Commit</div>
+                  <div className="font-semibold text-xs text-gh-accent mt-0.5">{new Date(report.metadata.latestCommitDate).toLocaleDateString()}</div>
                 </div>
                 <div>
                   <div className="text-[11px] text-gh-fgSubtle">Analysis Engine</div>
@@ -323,6 +305,9 @@ export const RepositoryIntelligenceView: React.FC<RepositoryIntelligenceViewProp
                 Key Repository Strengths
               </h3>
               <div className="space-y-2.5 text-xs">
+                {report.topStrengths.length === 0 && (
+                  <p className="text-gh-fgMuted">No category scored 70% or higher yet.</p>
+                )}
                 {report.topStrengths.map((str, i) => (
                   <div key={i} className="p-3 bg-gh-bg rounded-md border border-gh-borderMuted space-y-1">
                     <div className="font-semibold text-gh-fg">{str.title}</div>
@@ -338,6 +323,9 @@ export const RepositoryIntelligenceView: React.FC<RepositoryIntelligenceViewProp
                 High-Priority Recommendations
               </h3>
               <div className="space-y-2.5 text-xs">
+                {report.priorityImprovements.length === 0 && (
+                  <p className="text-gh-fgMuted">Every check passed. Nothing to recommend.</p>
+                )}
                 {report.priorityImprovements.map((imp, i) => (
                   <div key={i} className="p-3 bg-gh-bg rounded-md border border-gh-borderMuted space-y-1">
                     <div className="flex items-center justify-between">
@@ -401,63 +389,30 @@ export const RepositoryIntelligenceView: React.FC<RepositoryIntelligenceViewProp
               <div>
                 <h3 className="text-base font-bold text-gh-fg flex items-center gap-2">
                   <UserCheck className="w-4 h-4 text-gh-done" />
-                  Personalized Contribution Path
+                  Good First Issues
                 </h3>
-                <p className="text-xs text-gh-fgMuted">Tailored tasks matching your developer skills and learning goals</p>
+                <p className="text-xs text-gh-fgMuted">Open issues the maintainers marked as good starting points</p>
               </div>
 
-              {/* Preferences Filter */}
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <label className="text-gh-fgSubtle flex items-center gap-1">
-                  Level:
-                  <select
-                    value={userSkillLevel}
-                    onChange={(e) => setUserSkillLevel(e.target.value as any)}
-                    className="gh-input text-xs py-1 px-2 cursor-pointer"
-                  >
-                    <option value="beginner">Beginner</option>
-                    <option value="intermediate">Intermediate</option>
-                    <option value="advanced">Advanced</option>
-                  </select>
-                </label>
+            </div>
 
-                <label className="text-gh-fgSubtle flex items-center gap-1">
-                  Stack:
-                  <select
-                    value={selectedLang}
-                    onChange={(e) => setSelectedLang(e.target.value)}
-                    className="gh-input text-xs py-1 px-2 cursor-pointer"
-                  >
-                    <option value="TypeScript">TypeScript</option>
-                    <option value="JavaScript">JavaScript</option>
-                    <option value="Python">Python</option>
-                    <option value="Go">Go</option>
-                    <option value="Rust">Rust</option>
-                  </select>
-                </label>
+            {/* Real open issues from GitHub */}
+            {report.contributionGuide.starterIssues?.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {report.contributionGuide.starterIssues.map((issue) => (
+                  <a key={issue.number} href={issue.url} target="_blank" rel="noreferrer"
+                    className="p-3.5 bg-gh-bg border border-gh-borderMuted hover:border-gh-accent rounded-md space-y-2 block transition-colors">
+                    <div className="font-semibold text-gh-fg flex items-start justify-between gap-2">
+                      <span className="break-words min-w-0">{issue.title}</span>
+                      <ExternalLink className="w-3.5 h-3.5 text-gh-fgSubtle shrink-0 mt-0.5" />
+                    </div>
+                    <div className="text-[11px] text-gh-fgSubtle">#{issue.number} · {issue.comments} comments</div>
+                  </a>
+                ))}
               </div>
-            </div>
-
-            {/* Tasks list */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-              {report.contributionGuide.personalizedMatches?.map((match) => (
-                <div key={match.id} className="p-3.5 bg-gh-bg border border-gh-borderMuted rounded-md space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-gh-fg">{match.title}</span>
-                    <span className="text-[11px] font-bold text-gh-success bg-gh-success/10 px-2 py-0.5 rounded border border-gh-success/20 shrink-0">
-                      {match.matchScore}% Match
-                    </span>
-                  </div>
-
-                  <p className="text-gh-fgMuted">{match.explanation}</p>
-
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-gh-fgSubtle pt-2 border-t border-gh-borderMuted">
-                    <span>Est. Effort: <strong className="text-gh-fg">{match.estimatedEffort}</strong></span>
-                    <span className="break-all">Files: <code className="text-gh-accent">{match.suggestedFiles.join(', ')}</code></span>
-                  </div>
-                </div>
-              ))}
-            </div>
+            ) : (
+              <p className="text-xs text-gh-fgMuted">No open issues are labelled "good first issue" right now.</p>
+            )}
 
             <div className="p-3 bg-gh-bg rounded-md text-xs text-gh-fgMuted flex items-start gap-2">
               <Zap className="w-4 h-4 text-gh-accent shrink-0 mt-0.5" />

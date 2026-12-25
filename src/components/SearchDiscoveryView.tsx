@@ -27,6 +27,7 @@ export const SearchDiscoveryView: React.FC<SearchDiscoveryViewProps> = ({
   const [intentChips, setIntentChips] = useState<string[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
 
   const [filters, setFilters] = useState<FilterOptions>({
     searchKeyword: initialQuery, domain: 'All Domains', difficulty: 'All',
@@ -41,23 +42,28 @@ export const SearchDiscoveryView: React.FC<SearchDiscoveryViewProps> = ({
   const executeSearch = async (q: string, d: DomainCategory) => {
     setIsLoading(true);
     setIntentChips(expandSearchIntent(q));
-    setProjects(await searchGithubProjects(q, d));
-    setIsLoading(false);
+    setSearchError(null);
+    try {
+      setProjects(await searchGithubProjects(q, d));
+    } catch (err) {
+      setProjects([]);
+      setSearchError((err as Error).message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   useEffect(() => { executeSearch(searchTerm, filters.domain); }, [filters.domain]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (onSearchAttempt) {
-      const allowed = onSearchAttempt();
-      if (!allowed) return;
-    }
+    // onAnalyzeUrl counts the attempt itself
     const urlCheck = parseAndValidateGithubUrl(searchTerm);
     if (urlCheck.valid && onAnalyzeUrl) {
       onAnalyzeUrl(searchTerm);
       return;
     }
+    if (onSearchAttempt && !onSearchAttempt()) return;
     executeSearch(searchTerm, filters.domain);
   };
 
@@ -197,8 +203,8 @@ export const SearchDiscoveryView: React.FC<SearchDiscoveryViewProps> = ({
       ) : processed.length === 0 ? (
         <div className="py-16 text-center gh-card p-8">
           <CircleAlert className="w-10 h-10 text-gh-fgSubtle mx-auto mb-3" />
-          <h3 className="font-semibold text-gh-fg mb-1">No results found</h3>
-          <p className="text-[13px] text-gh-fgMuted">Try adjusting your search or domain filter.</p>
+          <h3 className="font-semibold text-gh-fg mb-1">{searchError ? 'Search unavailable' : 'No results found'}</h3>
+          <p className="text-[13px] text-gh-fgMuted">{searchError || 'Try adjusting your search or domain filter.'}</p>
         </div>
       ) : (
         <div className={filters.viewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4' : 'space-y-3'}>
