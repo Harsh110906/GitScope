@@ -5,6 +5,10 @@ import { signInWithEmail, signUpWithEmail, signInWithProvider, OAuthProvider } f
 export type AuthMode = 'signin' | 'signup';
 export type AuthReason = 'limit_reached' | 'user_click';
 
+// New email accounts must confirm their address, and Supabase's built-in email service
+// does not deliver to the public. Set to true once an email provider is connected.
+const EMAIL_SIGNUP_ENABLED: boolean = false;
+
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -45,6 +49,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   }, [initialMode, isOpen]);
 
   if (!isOpen) return null;
+
+  // Existing email accounts can still sign in
+  const showEmailForm = mode === 'signin' || EMAIL_SIGNUP_ENABLED;
 
   const validateForm = (): boolean => {
     let valid = true;
@@ -236,100 +243,103 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </button>
           </div>
 
-          {/* Divider */}
-          <div className="relative flex items-center justify-center">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-gh-borderMuted" />
-            </div>
-            <span className="relative px-2 bg-gh-canvas text-[11px] font-medium text-gh-fgSubtle uppercase">
-              Or with email
-            </span>
-          </div>
-
-          {/* Form */}
-          <form onSubmit={handleEmailSubmit} className="space-y-3.5" noValidate>
-            <div>
-              <label htmlFor="auth-email" className="block text-xs font-medium text-gh-fgMuted mb-1">
-                Work or Personal Email
-              </label>
-              <div className="relative">
-                <input
-                  id="auth-email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (emailError) setEmailError(null);
-                  }}
-                  placeholder="name@company.com"
-                  className={`gh-input w-full pl-8 ${emailError ? 'border-red-500 focus:border-red-500' : ''}`}
-                />
-                <Mail className="w-4 h-4 text-gh-fgSubtle absolute left-2.5 top-2.5" />
+          {/* Email form */}
+          {showEmailForm && (
+            <>
+              <div className="relative flex items-center justify-center">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-gh-borderMuted" />
+                </div>
+                <span className="relative px-2 bg-gh-canvas text-[11px] font-medium text-gh-fgSubtle uppercase">
+                  Or with email
+                </span>
               </div>
-              {emailError && (
-                <p className="text-[11px] text-red-400 mt-1">{emailError}</p>
-              )}
-            </div>
 
-            <div>
-              <label htmlFor="auth-password" className="block text-xs font-medium text-gh-fgMuted mb-1">
-                Password
-              </label>
-              <input
-                id="auth-password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (passwordError) setPasswordError(null);
-                }}
-                placeholder="••••••••"
-                className={`gh-input w-full ${passwordError ? 'border-red-500 focus:border-red-500' : ''}`}
-              />
-              {passwordError && (
-                <p className="text-[11px] text-red-400 mt-1">{passwordError}</p>
-              )}
-            </div>
+              <form onSubmit={handleEmailSubmit} className="space-y-3.5" noValidate>
+                <div>
+                  <label htmlFor="auth-email" className="block text-xs font-medium text-gh-fgMuted mb-1">
+                    Work or Personal Email
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="auth-email"
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        if (emailError) setEmailError(null);
+                      }}
+                      placeholder="name@company.com"
+                      className={`gh-input w-full pl-8 ${emailError ? 'border-red-500 focus:border-red-500' : ''}`}
+                    />
+                    <Mail className="w-4 h-4 text-gh-fgSubtle absolute left-2.5 top-2.5" />
+                  </div>
+                  {emailError && (
+                    <p className="text-[11px] text-red-400 mt-1">{emailError}</p>
+                  )}
+                </div>
 
-            {mode === 'signup' && (
-              <div>
-                <label className="flex items-start gap-2 cursor-pointer">
+                <div>
+                  <label htmlFor="auth-password" className="block text-xs font-medium text-gh-fgMuted mb-1">
+                    Password
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={consent}
+                    id="auth-password"
+                    type="password"
+                    required
+                    value={password}
                     onChange={(e) => {
-                      setConsent(e.target.checked);
-                      if (consentError) setConsentError(null);
+                      setPassword(e.target.value);
+                      if (passwordError) setPasswordError(null);
                     }}
-                    className="mt-0.5 rounded border-gh-borderMuted text-gh-accent focus:ring-gh-accent bg-gh-bg"
+                    placeholder="••••••••"
+                    className={`gh-input w-full ${passwordError ? 'border-red-500 focus:border-red-500' : ''}`}
                   />
-                  <span className="text-[11px] text-gh-fgMuted leading-tight">
-                    I agree to the processing of my personal data as described in the Privacy Policy.
-                  </span>
-                </label>
-                {consentError && (
-                  <p className="text-[11px] text-red-400 mt-1">{consentError}</p>
-                )}
-              </div>
-            )}
+                  {passwordError && (
+                    <p className="text-[11px] text-red-400 mt-1">{passwordError}</p>
+                  )}
+                </div>
 
-            <button
-              type="submit"
-              disabled={isSubmitting || socialLoading !== null}
-              className="gh-btn-primary w-full justify-center py-2.5 text-xs font-bold mt-2"
-            >
-              {isSubmitting ? (
-                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <>
-                  <span>{mode === 'signup' ? 'Create Free Account' : 'Sign In'}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </>
-              )}
-            </button>
-          </form>
+                {mode === 'signup' && (
+                  <div>
+                    <label className="flex items-start gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={consent}
+                        onChange={(e) => {
+                          setConsent(e.target.checked);
+                          if (consentError) setConsentError(null);
+                        }}
+                        className="mt-0.5 rounded border-gh-borderMuted text-gh-accent focus:ring-gh-accent bg-gh-bg"
+                      />
+                      <span className="text-[11px] text-gh-fgMuted leading-tight">
+                        I agree to the processing of my personal data as described in the Privacy Policy.
+                      </span>
+                    </label>
+                    {consentError && (
+                      <p className="text-[11px] text-red-400 mt-1">{consentError}</p>
+                    )}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isSubmitting || socialLoading !== null}
+                  className="gh-btn-primary w-full justify-center py-2.5 text-xs font-bold mt-2"
+                >
+                  {isSubmitting ? (
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <>
+                      <span>{mode === 'signup' ? 'Create Free Account' : 'Sign In'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+              </form>
+            </>
+          )}
 
           {/* Feature highlights & Support */}
           <div className="pt-3 border-t border-gh-borderMuted text-[11px] text-gh-fgMuted space-y-1.5">
