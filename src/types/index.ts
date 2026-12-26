@@ -117,8 +117,4 @@ export interface UserSession {
   name: string;
   avatarUrl: string;
   email?: string;
-  savedProjectIds: string[];
-  savedIdeaIds: string[];
-  privateEvaluations: Project[];
-  savedIntelligenceReports?: import('./repoIntelligenceTypes').RepositoryIntelligenceReport[];
 }

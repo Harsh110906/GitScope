@@ -5,6 +5,7 @@
 import { parseAndValidateGithubUrl } from '../services/githubUrlParser';
 import { redactSecrets } from '../services/secretRedactionService';
 import { computeDeterministicReport } from '../services/deterministicScoringEngine';
+import { getGithubUsername } from '../services/githubIdentity';
 import { evaluatePrivatePreCheck, scoreProfile, scoreRepository } from '../services/listingScoring';
 
 export function runRepositoryIntelligenceTests(): { passed: number; failed: number; log: string[] } {
@@ -120,6 +121,11 @@ export function runRepositoryIntelligenceTests(): { passed: number; failed: numb
 
   const draft = { projectName: 'X', domain: 'Cybersecurity' as const, description: '', techStack: '', hasTests: false, hasDocs: false, hasDeployment: false };
   assert(evaluatePrivatePreCheck(draft).numericScore === 0 && evaluatePrivatePreCheck({ ...draft, hasTests: true }).numericScore === 30, 'Pre-check scores only what was answered');
+
+  const identity = (provider: string, identity_data: object) => ({ provider, identity_data }) as any;
+  assert(getGithubUsername({ identities: [identity('email', { email: 'octocat@example.com' })] }) === '', 'Email sign-in is not matched to a GitHub user');
+  assert(getGithubUsername({ identities: [identity('google', { email: 'octocat@example.com', name: 'Octo' })] }) === '', 'Google sign-in is not matched to a GitHub user');
+  assert(getGithubUsername({ identities: [identity('email', {}), identity('github', { user_name: 'octocat' })] }) === 'octocat', 'GitHub sign-in uses the GitHub username');
 
   return { passed, failed, log };
 }

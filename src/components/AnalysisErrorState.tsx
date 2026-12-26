@@ -40,7 +40,7 @@ export const AnalysisErrorState: React.FC<AnalysisErrorStateProps> = ({
             className="gh-btn-primary py-2 px-5 font-semibold text-sm"
           >
             <Lock className="w-4 h-4" />
-            Join Free for Unlimited Access
+            Join Free for Unlimited Searches
           </button>
         ) : (
           <>

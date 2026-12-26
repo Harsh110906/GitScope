@@ -58,6 +58,7 @@
    VITE_SUPABASE_URL=your_supabase_project_url
    VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
    ```
+   To let signed-in users save items, run `supabase/migrations/20261226000000_saved_items.sql` in the Supabase SQL editor.
 
 4. **Run the development server**:
    ```bash

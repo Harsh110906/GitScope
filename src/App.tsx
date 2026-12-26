@@ -17,6 +17,7 @@ import { PrivacyPolicyView } from './components/PrivacyPolicyView';
 import { TermsConditionsView } from './components/TermsConditionsView';
 import { CookiePolicyView } from './components/CookiePolicyView';
 import { CookieBanner } from './components/CookieBanner';
+import { SaveErrorNotice } from './components/SaveErrorNotice';
 
 import { Project, UserSession, ProfileEvaluation } from './types';
 import { RepositoryIntelligenceReport, ScanMode, UserProfilePreferences } from './types/repoIntelligenceTypes';
@@ -24,9 +25,15 @@ import { startRepositoryAnalysis, pollRepositoryAnalysisStatus } from './service
 import { parseAndValidateGithubUrl } from './services/githubUrlParser';
 import { fetchGithubUserProfile } from './services/githubService';
 import { parseSharePath } from './services/shareLinks';
-import { getCurrentSession, onAuthStateChange, signOut } from './services/authService';
+import type { User } from '@supabase/supabase-js';
+import { onAuthStateChange, signOut } from './services/authService';
+import { getGithubUsername } from './services/githubIdentity';
+import { ideaItem, isSameItem, projectItem, readPreChecks, reportItem, writePreChecks } from './services/savedItems';
+import { useSavedItems } from './hooks/useSavedItems';
 
 const DAILY_FREE_SEARCH_LIMIT = 3;
+
+const GUEST_SESSION: UserSession = { isAuthenticated: false, username: '', name: '', avatarUrl: '' };
 
 // Shared result the page was opened with, if any
 const initialShare = parseSharePath(window.location.pathname);
@@ -64,15 +71,14 @@ export function App() {
   const [profileTarget, setProfileTarget] = useState(initialShare?.kind === 'user' ? initialShare.name : '');
   
   // User session state — default unauthenticated guest mode
-  const [userSession, setUserSession] = useState<UserSession>({
-    isAuthenticated: false,
-    username: '',
-    name: '',
-    avatarUrl: '',
-    savedProjectIds: [],
-    savedIdeaIds: [],
-    privateEvaluations: []
-  });
+  const [userSession, setUserSession] = useState<UserSession>(GUEST_SESSION);
+  const [userId, setUserId] = useState('');
+
+  const saved = useSavedItems(userId);
+  const savedProjects = saved.items.flatMap(i => i.kind === 'project' ? [i.data] : []);
+  const savedIdeaIds = saved.items.flatMap(i => i.kind === 'idea' ? [i.itemId] : []);
+  const savedReports = saved.items.flatMap(i => i.kind === 'report' ? [i.data] : []);
+  const savedProjectIds = savedProjects.map(p => p.id);
 
   const [currentProfile, setCurrentProfile] = useState<ProfileEvaluation | null>(null);
 
@@ -88,12 +94,10 @@ export function App() {
   const [activeSearchQuery, setActiveSearchQuery] = useState('');
   const [selectedProjectModal, setSelectedProjectModal] = useState<Project | null>(null);
   const [comparedProjects, setComparedProjects] = useState<Project[]>([]);
-  const [savedProjects, setSavedProjects] = useState<Project[]>([]);
-  const [privateEvaluations, setPrivateEvaluations] = useState<Project[]>([]);
+  const [privateEvaluations, setPrivateEvaluations] = useState<Project[]>(readPreChecks);
 
   // Repository Intelligence States
   const [intelReport, setIntelReport] = useState<RepositoryIntelligenceReport | null>(null);
-  const [savedIntelligenceReports, setSavedIntelligenceReports] = useState<RepositoryIntelligenceReport[]>([]);
   const opensReport = initialShare?.kind === 'repo';
   const [intelLoading, setIntelLoading] = useState(opensReport);
   const [intelStatus, setIntelStatus] = useState<string>(opensReport ? 'validating' : 'idle');
@@ -101,16 +105,6 @@ export function App() {
   const [intelStep, setIntelStep] = useState('');
   const [intelErrorCode, setIntelErrorCode] = useState<string | undefined>(undefined);
   const [intelErrorMessage, setIntelErrorMessage] = useState<string | undefined>(undefined);
-
-  const handleSaveReport = (report: RepositoryIntelligenceReport) => {
-    setSavedIntelligenceReports(prev => {
-      const exists = prev.some(r => r.id === report.id);
-      if (exists) {
-        return prev.filter(r => r.id !== report.id);
-      }
-      return [report, ...prev];
-    });
-  };
 
   const lastAnalyzedUrl = useRef('');
 
@@ -220,29 +214,17 @@ export function App() {
   }, [activeTab, profileTarget, intelReport, intelLoading, intelErrorCode, intelStatus]);
 
   // Supabase Auth Session Listener
+  const signedInId = useRef('');
   useEffect(() => {
-    // 1. Fetch initial session on mount
-    getCurrentSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        syncUserSession(session.user);
-      }
-    });
-
-    // 2. Subscribe to auth state changes across tabs / login / logout
+    // Also reports the initial session. Fires again on every token refresh and tab focus,
+    // so act only when the account changes.
     const { data: { subscription } } = onAuthStateChange((_event, session) => {
-      if (session?.user) {
-        syncUserSession(session.user);
-      } else {
-        setUserSession(prev => ({
-          ...prev,
-          isAuthenticated: false,
-          username: '',
-          name: '',
-          avatarUrl: '',
-          email: undefined
-        }));
-        setCurrentProfile(null);
-      }
+      const id = session?.user.id || '';
+      if (id === signedInId.current) return;
+      signedInId.current = id;
+      setUserId(id);
+      if (session) startUserSession(session.user);
+      else endUserSession();
     });
 
     return () => {
@@ -250,43 +232,36 @@ export function App() {
     };
   }, []);
 
-  const syncUserSession = (user: any) => {
+  const startUserSession = (user: User) => {
     const meta = user.user_metadata || {};
     const email = user.email || '';
-    const emailPrefix = email ? email.split('@')[0] : 'developer';
-    
-    const name = meta.full_name || meta.name || meta.preferred_username || emailPrefix;
-    const username = meta.preferred_username || meta.user_name || emailPrefix;
-    const avatarUrl = meta.avatar_url || meta.picture || '';
+    const username = getGithubUsername(user);
 
-    setUserSession(prev => ({
-      ...prev,
+    setUserSession({
       isAuthenticated: true,
       username,
-      name,
-      avatarUrl,
+      name: meta.full_name || meta.name || username || email.split('@')[0],
+      avatarUrl: meta.avatar_url || meta.picture || '',
       email
-    }));
+    });
+    setIsAuthModalOpen(false);
 
-    // If user has a GitHub username, attempt to load GitHub profile statistics
-    if (username && username !== 'developer') {
+    // Recommendations use the signed-in user's own GitHub profile
+    setCurrentProfile(null);
+    if (username) {
       fetchGithubUserProfile(username).then(prof => {
-        if (prof) setCurrentProfile(prof);
+        if (prof && signedInId.current === user.id) setCurrentProfile(prof);
       });
     }
   };
 
+  const endUserSession = () => {
+    setUserSession(GUEST_SESSION);
+    setCurrentProfile(null);
+  };
+
   const handleLogout = async () => {
     await signOut();
-    setUserSession(prev => ({
-      ...prev,
-      isAuthenticated: false,
-      username: '',
-      name: '',
-      avatarUrl: '',
-      email: undefined
-    }));
-    setCurrentProfile(null);
     setActiveTab('landing');
   };
 
@@ -329,41 +304,6 @@ export function App() {
     setSelectedProjectModal(project);
   };
 
-  const handleToggleSaveProject = (projectOrId: string | Project) => {
-    const projId = typeof projectOrId === 'string' ? projectOrId : projectOrId.id;
-    const projectObj = typeof projectOrId === 'object' ? projectOrId : selectedProjectModal;
-
-    if (userSession.savedProjectIds.includes(projId)) {
-      setUserSession(prev => ({
-        ...prev,
-        savedProjectIds: prev.savedProjectIds.filter(id => id !== projId)
-      }));
-      setSavedProjects(prev => prev.filter(p => p.id !== projId));
-    } else {
-      setUserSession(prev => ({
-        ...prev,
-        savedProjectIds: [...prev.savedProjectIds, projId]
-      }));
-      if (projectObj && !savedProjects.some(p => p.id === projId)) {
-        setSavedProjects(prev => [...prev, projectObj]);
-      }
-    }
-  };
-
-  const handleToggleSaveIdea = (ideaId: string) => {
-    if (userSession.savedIdeaIds.includes(ideaId)) {
-      setUserSession(prev => ({
-        ...prev,
-        savedIdeaIds: prev.savedIdeaIds.filter(id => id !== ideaId)
-      }));
-    } else {
-      setUserSession(prev => ({
-        ...prev,
-        savedIdeaIds: [...prev.savedIdeaIds, ideaId]
-      }));
-    }
-  };
-
   const handleCompareProject = (project: Project) => {
     if (!comparedProjects.some(p => p.id === project.id)) {
       if (comparedProjects.length >= 3) {
@@ -379,8 +319,17 @@ export function App() {
     setComparedProjects(prev => prev.filter(p => p.id !== projectId));
   };
 
+  const updatePrivateEvaluations = (next: Project[]) => {
+    setPrivateEvaluations(next);
+    try {
+      writePreChecks(next);
+    } catch {
+      // Storage is full or blocked: the change lasts until the page is closed
+    }
+  };
+
   const handleSavePrivatePreCheck = (evalResult: Project) => {
-    setPrivateEvaluations(prev => [evalResult, ...prev]);
+    updatePrivateEvaluations([evalResult, ...privateEvaluations]);
     setActiveTab('dashboard');
   };
 
@@ -398,7 +347,7 @@ export function App() {
         userSession={userSession}
         onOpenAuth={handleOpenAuth}
         onLogout={handleLogout}
-        savedCount={userSession.savedProjectIds.length + userSession.savedIdeaIds.length}
+        savedCount={saved.items.length + privateEvaluations.length}
       />
 
       {/* MAIN VIEW CONTENT */}
@@ -416,12 +365,8 @@ export function App() {
             initialQuery={activeSearchQuery}
             onSelectProject={handleSelectProject}
             onCompareProject={handleCompareProject}
-            onToggleSaveProject={(projId) => {
-              const found = savedProjects.find(p => p.id === projId) || selectedProjectModal;
-              if (found) handleToggleSaveProject(found);
-              else handleToggleSaveProject(projId);
-            }}
-            savedProjectIds={userSession.savedProjectIds}
+            onToggleSaveProject={(project) => saved.toggle(projectItem(project))}
+            savedProjectIds={savedProjectIds}
             comparedProjectIds={comparedProjects.map(p => p.id)}
             isAuthenticated={userSession.isAuthenticated}
             searchCount={searchCount}
@@ -442,8 +387,8 @@ export function App() {
             errorMessage={intelErrorMessage}
             onAnalyzeUrl={handleAnalyzeRepositoryUrl}
             onRetry={() => runAnalysis(lastAnalyzedUrl.current)}
-            onSaveReport={handleSaveReport}
-            isSaved={Boolean(intelReport && savedIntelligenceReports.some(r => r.id === intelReport.id))}
+            onSaveReport={(report) => saved.toggle(reportItem(report))}
+            isSaved={Boolean(intelReport && saved.items.some(i => isSameItem(i, reportItem(intelReport))))}
             onOpenAuth={handleOpenAuth}
             onGoBack={() => setActiveTab('landing')}
           />
@@ -451,8 +396,8 @@ export function App() {
 
         {activeTab === 'suggestions' && (
           <ProjectSuggestionsView
-            onToggleSaveIdea={handleToggleSaveIdea}
-            savedIdeaIds={userSession.savedIdeaIds}
+            onToggleSaveIdea={(ideaId) => saved.toggle(ideaItem(ideaId))}
+            savedIdeaIds={savedIdeaIds}
             onSelectIdeaForRecommender={() => setActiveTab('recommender')}
           />
         )}
@@ -503,14 +448,17 @@ export function App() {
         {activeTab === 'dashboard' && (
           <SavedDashboardView
             savedProjects={savedProjects}
-            savedIdeaIds={userSession.savedIdeaIds}
+            savedIdeaIds={savedIdeaIds}
             privateEvaluations={privateEvaluations}
-            savedIntelligenceReports={savedIntelligenceReports}
+            savedIntelligenceReports={savedReports}
             onSelectProject={handleSelectProject}
-            onRemoveSavedProject={(id) => handleToggleSaveProject(id)}
-            onRemoveSavedIdea={handleToggleSaveIdea}
+            onRemoveSavedProject={(project) => saved.toggle(projectItem(project))}
+            onRemoveSavedIdea={(ideaId) => saved.toggle(ideaItem(ideaId))}
             onSelectIntelligenceReport={(rep) => { setIntelReport(rep); setIntelStatus('completed'); setIntelErrorCode(undefined); setActiveTab('intelligence'); }}
-            onRemoveSavedReport={(id) => setSavedIntelligenceReports(prev => prev.filter(r => r.id !== id))}
+            onRemoveSavedReport={(report) => saved.toggle(reportItem(report))}
+            onRemovePrivateEvaluation={(ev) => updatePrivateEvaluations(privateEvaluations.filter(p => p !== ev))}
+            isAuthenticated={userSession.isAuthenticated}
+            onOpenAuth={() => handleOpenAuth('signup')}
             setActiveTab={setActiveTab}
           />
         )}
@@ -527,11 +475,10 @@ export function App() {
       <ProjectDetailModal
         project={selectedProjectModal}
         onClose={() => setSelectedProjectModal(null)}
-        onToggleSave={(id) => {
-          if (selectedProjectModal) handleToggleSaveProject(selectedProjectModal);
-          else handleToggleSaveProject(id);
+        onToggleSave={() => {
+          if (selectedProjectModal) saved.toggle(projectItem(selectedProjectModal));
         }}
-        isSaved={selectedProjectModal ? userSession.savedProjectIds.includes(selectedProjectModal.id) : false}
+        isSaved={selectedProjectModal ? savedProjectIds.includes(selectedProjectModal.id) : false}
         onCompare={handleCompareProject}
         onOpenReport={(project) => {
           setSelectedProjectModal(null);
@@ -553,6 +500,8 @@ export function App() {
         remainingSearches={Math.max(0, DAILY_FREE_SEARCH_LIMIT - searchCount)}
         onOpenAuth={() => handleOpenAuth('signup')}
       />
+
+      <SaveErrorNotice message={saved.error} onRetry={userId ? saved.retry : undefined} onDismiss={saved.dismissError} />
 
       <CookieBanner />
     </div>
