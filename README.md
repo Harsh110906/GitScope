@@ -18,6 +18,7 @@
 - **🛡️ Heuristic Secret Redaction Pipeline**: Multi-tier detection that redacts sensitive credentials (GitHub PATs, AWS keys, Google API keys, Bearer tokens) before generating review snippets.
 - **👤 GitHub Developer Profile Analyzer**: Scores public profiles on activity, reach, documentation, and projects, using real repository data.
 - **💡 Personalized Project Recommender**: Lists the specific repositories missing descriptions, licenses, or topics.
+- **🔗 Shareable Results**: Every profile (`/u/username`) and report (`/r/owner/repo`) has its own link, a preview image with its score, and a README badge.
 - **⚖️ Project Compare Matrix**: Side-by-side comparative quality benchmarking for up to 3 repositories.
 - **📑 Granular Evidence Drawers**: Direct file-level evidence badges (`EV-XXX-YY`) validating each score point.
 

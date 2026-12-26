@@ -1,7 +1,7 @@
 import { Project, ProfileEvaluation } from '../types';
-import { expandSearchIntent } from './aiIntelligence';
-import { scoreProfile, scoreRepository } from './listingScoring';
-import { expandRepoShorthand } from './githubUrlParser';
+import { expandSearchIntent } from './aiIntelligence.js';
+import { scoreProfile, scoreRepository } from './listingScoring.js';
+import { expandRepoShorthand } from './githubUrlParser.js';
 
 const GITHUB_API_BASE = 'https://api.github.com';
 
@@ -14,12 +14,21 @@ export class GithubApiError extends Error {
   }
 }
 
+type GithubTransport = (path: string, params: Record<string, string>) => Promise<Response>;
+let serverTransport: GithubTransport | null = null;
+
+/** Lets server code, which has no /api/github to call, supply its own GitHub access. */
+export function setGithubTransport(transport: GithubTransport): void {
+  serverTransport = transport;
+}
+
 /**
  * Calls GitHub through our /api/github proxy, which holds the token server-side.
  * Falls back to a direct unauthenticated call (60 req/hr per visitor) when the
  * proxy is missing (e.g. `vite dev`), failing, or rate limited.
  */
 export async function githubFetch(path: string, params: Record<string, string> = {}): Promise<Response> {
+  if (serverTransport) return serverTransport(path, params);
   try {
     const res = await fetch(`/api/github?${new URLSearchParams({ path, ...params })}`);
     // Without the function, the SPA rewrite answers with index.html, not JSON.

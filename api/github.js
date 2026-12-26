@@ -1,6 +1,7 @@
 // Server-side proxy for the few public GitHub endpoints the app reads.
 // Keeps GITHUB_TOKEN out of the browser bundle.
-const GITHUB_API_BASE = 'https://api.github.com';
+import { fetchFromGithub } from './_upstream.js';
+
 const NAME = '[A-Za-z0-9_.-]+';
 const ALLOWED_PATHS = [
   /^\/search\/repositories$/,
@@ -10,12 +11,6 @@ const ALLOWED_PATHS = [
 ];
 const ALLOWED_PARAMS = ['q', 'sort', 'order', 'per_page', 'recursive', 'labels', 'state'];
 const MAX_TREE_ENTRIES = 30000;
-
-function callGithub(url, token) {
-  const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'gitscope' };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return fetch(url, { headers, signal: AbortSignal.timeout(15000) });
-}
 
 // Raw file trees can exceed Vercel's response size limit, so keep only what the app reads.
 function trimTree(body) {
@@ -42,18 +37,13 @@ export default async function handler(req, res) {
     return fail(400, 'Unsupported GitHub path');
   }
 
-  const url = new URL(GITHUB_API_BASE + path);
+  const params = {};
   for (const key of ALLOWED_PARAMS) {
-    if (incoming.has(key)) url.searchParams.set(key, incoming.get(key));
+    if (incoming.has(key)) params[key] = incoming.get(key);
   }
 
   try {
-    const token = (process.env.GITHUB_TOKEN || '').trim();
-    let upstream = await callGithub(url, token);
-    if (upstream.status === 401 && token) {
-      console.error('GITHUB_TOKEN was rejected by GitHub (expired or revoked). Retrying without it.');
-      upstream = await callGithub(url, '');
-    }
+    const upstream = await fetchFromGithub(path, params);
     let body = await upstream.text();
     if (upstream.ok && path.endsWith('/git/trees/HEAD')) body = trimTree(body);
     res.statusCode = upstream.status;

@@ -1,5 +1,5 @@
-import { githubFetch, GithubApiError } from './githubService';
-import { RawRepoEvidence } from './deterministicScoringEngine';
+import { githubFetch, GithubApiError } from './githubService.js';
+import { RawRepoEvidence } from './deterministicScoringEngine.js';
 
 export interface StarterIssue {
   number: number;

@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { 
   GitBranch, Star, GitFork, AlertCircle, FileText, CheckCircle2, 
-  ArrowLeft, Bookmark, Share2, Sparkles, Shield, Cpu, Layers, UserCheck, 
+  ArrowLeft, Bookmark, Sparkles, Shield, Cpu, Layers, UserCheck, 
   Wrench, ExternalLink, Zap, Lock
 } from 'lucide-react';
 
 import { RepositoryIntelligenceReport, ScanMode, UserProfilePreferences } from '../types/repoIntelligenceTypes';
+import { parseShareTarget } from '../services/shareLinks';
+import { ShareMenu } from './ShareMenu';
 import { ConfidenceBadge } from './ConfidenceBadge';
 import { SecurityDisclaimer } from './SecurityDisclaimer';
 import { EvidenceDrawer } from './EvidenceDrawer';
@@ -21,6 +23,7 @@ interface RepositoryIntelligenceViewProps {
   errorCode?: string;
   errorMessage?: string;
   onAnalyzeUrl: (url: string, mode?: ScanMode, profile?: UserProfilePreferences) => void;
+  onRetry?: () => void;
   onSaveReport?: (report: RepositoryIntelligenceReport) => void;
   isSaved?: boolean;
   onOpenAuth?: (mode?: 'signin' | 'signup') => void;
@@ -29,9 +32,10 @@ interface RepositoryIntelligenceViewProps {
 
 export const RepositoryIntelligenceView: React.FC<RepositoryIntelligenceViewProps> = ({
   report, isLoading, status, progress, currentStep, errorCode, errorMessage,
-  onAnalyzeUrl, onSaveReport, isSaved = false, onOpenAuth, onGoBack
+  onAnalyzeUrl, onRetry, onSaveReport, isSaved = false, onOpenAuth, onGoBack
 }) => {
   const [urlInput, setUrlInput] = useState('');
+  const shareTarget = report && parseShareTarget(null, `${report.owner}/${report.repositoryName}`);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,7 +73,7 @@ export const RepositoryIntelligenceView: React.FC<RepositoryIntelligenceViewProp
         <AnalysisErrorState
           code={errorCode}
           message={errorMessage}
-          onRetry={() => urlInput && onAnalyzeUrl(urlInput)}
+          onRetry={onRetry}
           onGoBack={onGoBack}
           onOpenAuth={onOpenAuth}
         />
@@ -174,16 +178,9 @@ export const RepositoryIntelligenceView: React.FC<RepositoryIntelligenceViewProp
                   </button>
                 )}
 
-                <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(window.location.href);
-                    alert('Report link copied to clipboard!');
-                  }}
-                  className="gh-btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  <span>Share</span>
-                </button>
+                {shareTarget && (
+                  <ShareMenu target={shareTarget} text={`${shareTarget.name} scores ${report.overallScore}/100 on GitScope`} />
+                )}
               </div>
 
             </div>

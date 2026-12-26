@@ -3,6 +3,8 @@ import { Search, UserCheck, CheckCircle2, TrendingUp, Code, ArrowRight, CircleAl
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recharts';
 import { ProfileEvaluation } from '../types';
 import { fetchGithubUserProfile } from '../services/githubService';
+import { parseShareTarget } from '../services/shareLinks';
+import { ShareMenu } from './ShareMenu';
 
 interface ProfileAnalyzerViewProps {
   currentUsername: string;
@@ -32,7 +34,9 @@ export const ProfileAnalyzerView: React.FC<ProfileAnalyzerViewProps> = ({
   };
 
   useEffect(() => {
-    if (currentUsername) {
+    // Skip the profile that was just loaded from the search box
+    if (currentUsername && currentUsername.toLowerCase() !== profile?.username.toLowerCase()) {
+      setHandle(currentUsername);
       load(currentUsername);
     }
   }, [currentUsername]);
@@ -43,6 +47,8 @@ export const ProfileAnalyzerView: React.FC<ProfileAnalyzerViewProps> = ({
     if (onSearchAttempt && !onSearchAttempt()) return;
     load(handle.trim());
   };
+
+  const shareTarget = profile && parseShareTarget(profile.username);
 
   return (
     <div className="max-w-[1100px] mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -105,6 +111,11 @@ export const ProfileAnalyzerView: React.FC<ProfileAnalyzerViewProps> = ({
             <div className="gh-card p-3 sm:p-4 text-center shrink-0 w-full sm:w-auto min-w-[150px]">
               <div className="text-[10px] sm:text-[11px] text-gh-fgSubtle uppercase mb-1">Profile Score</div>
               <div className="text-2xl font-bold text-gh-accent">{profile.overallScore}<span className="text-sm font-normal text-gh-fgMuted">/100</span></div>
+              {shareTarget && (
+                <div className="mt-2 flex justify-center">
+                  <ShareMenu target={shareTarget} text={`@${profile.username}'s GitHub profile scores ${profile.overallScore}/100 on GitScope`} />
+                </div>
+              )}
             </div>
           </div>
 

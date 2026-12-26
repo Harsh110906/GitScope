@@ -1,5 +1,5 @@
 import { ActivityStatus, DomainCategory, ProfileEvaluation, Project, ScoreAxis } from '../types';
-import { classifyDomain } from './aiIntelligence';
+import { classifyDomain } from './aiIntelligence.js';
 
 /**
  * Scores built only from fields GitHub returns in repository listings.

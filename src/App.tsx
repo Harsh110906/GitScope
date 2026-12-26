@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { LandingView } from './components/LandingView';
@@ -23,9 +23,13 @@ import { RepositoryIntelligenceReport, ScanMode, UserProfilePreferences } from '
 import { startRepositoryAnalysis, pollRepositoryAnalysisStatus } from './services/repositoryIntelligenceClient';
 import { parseAndValidateGithubUrl } from './services/githubUrlParser';
 import { fetchGithubUserProfile } from './services/githubService';
+import { parseSharePath } from './services/shareLinks';
 import { getCurrentSession, onAuthStateChange, signOut } from './services/authService';
 
 const DAILY_FREE_SEARCH_LIMIT = 3;
+
+// Shared result the page was opened with, if any
+const initialShare = parseSharePath(window.location.pathname);
 
 const getTodayDateKey = (): string => {
   const d = new Date();
@@ -53,7 +57,11 @@ const saveDailySearchCount = (count: number) => {
 };
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<string>('landing');
+  const [activeTab, setActiveTab] = useState<string>(
+    initialShare ? (initialShare.kind === 'user' ? 'profile' : 'intelligence') : 'landing'
+  );
+  // Profile shown in the analyzer, when it is not the signed-in user's own
+  const [profileTarget, setProfileTarget] = useState(initialShare?.kind === 'user' ? initialShare.name : '');
   
   // User session state — default unauthenticated guest mode
   const [userSession, setUserSession] = useState<UserSession>({
@@ -86,8 +94,9 @@ export function App() {
   // Repository Intelligence States
   const [intelReport, setIntelReport] = useState<RepositoryIntelligenceReport | null>(null);
   const [savedIntelligenceReports, setSavedIntelligenceReports] = useState<RepositoryIntelligenceReport[]>([]);
-  const [intelLoading, setIntelLoading] = useState(false);
-  const [intelStatus, setIntelStatus] = useState<string>('idle');
+  const opensReport = initialShare?.kind === 'repo';
+  const [intelLoading, setIntelLoading] = useState(opensReport);
+  const [intelStatus, setIntelStatus] = useState<string>(opensReport ? 'validating' : 'idle');
   const [intelProgress, setIntelProgress] = useState(0);
   const [intelStep, setIntelStep] = useState('');
   const [intelErrorCode, setIntelErrorCode] = useState<string | undefined>(undefined);
@@ -103,14 +112,19 @@ export function App() {
     });
   };
 
-  const handleAnalyzeRepositoryUrl = async (
+  const lastAnalyzedUrl = useRef('');
+
+  const handleAnalyzeRepositoryUrl = (url: string, mode?: ScanMode, profile?: UserProfilePreferences) => {
+    if (handleSearchAttempt()) runAnalysis(url, mode, profile);
+  };
+
+  // Opening a shared link or retrying after a failure does not use up a free search.
+  const runAnalysis = async (
     url: string,
     mode: ScanMode = 'standard',
     profile?: UserProfilePreferences
   ) => {
-    if (!handleSearchAttempt()) {
-      return;
-    }
+    lastAnalyzedUrl.current = url;
 
     setActiveTab('intelligence');
     setIntelLoading(true);
@@ -157,6 +171,53 @@ export function App() {
       setIntelLoading(false);
     }
   };
+
+  // Set when the browser's own history entry already covers what is being shown
+  const reuseHistoryEntry = useRef(true);
+
+  // Back and forward buttons, and the first page load
+  useEffect(() => {
+    if (initialShare?.kind === 'repo') runAnalysis(initialShare.name);
+
+    const onPopState = (e: PopStateEvent) => {
+      const share = parseSharePath(window.location.pathname);
+      reuseHistoryEntry.current = false;
+      if (!share) {
+        setActiveTab(e.state?.tab || 'landing');
+        return;
+      }
+      reuseHistoryEntry.current = true;
+      if (share.kind === 'user') {
+        setProfileTarget(share.name);
+        setActiveTab('profile');
+      } else {
+        runAnalysis(share.name);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Keep the address in step with the result on screen, so it can be copied or shared
+  useEffect(() => {
+    let path = '/';
+    if (activeTab === 'profile' && profileTarget) {
+      path = `/u/${profileTarget}`;
+    } else if (activeTab === 'intelligence' && intelStatus !== 'idle') {
+      if (intelLoading || intelErrorCode || !intelReport) return;
+      path = `/r/${intelReport.owner}/${intelReport.repositoryName}`;
+    }
+    const state = { tab: activeTab };
+    // One entry per tab and per result; an empty tab's entry becomes its first result
+    const current = window.location.pathname;
+    const sameTab = window.history.state?.tab === activeTab;
+    if (reuseHistoryEntry.current || (sameTab && (path === current || current === '/'))) {
+      window.history.replaceState(state, '', path);
+    } else {
+      window.history.pushState(state, '', path);
+    }
+    reuseHistoryEntry.current = false;
+  }, [activeTab, profileTarget, intelReport, intelLoading, intelErrorCode, intelStatus]);
 
   // Supabase Auth Session Listener
   useEffect(() => {
@@ -329,7 +390,11 @@ export function App() {
       {/* NAVBAR */}
       <Navbar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={(tab) => {
+          // The menu item means "my profile" once signed in
+          if (tab === 'profile' && userSession.isAuthenticated) setProfileTarget('');
+          setActiveTab(tab);
+        }}
         userSession={userSession}
         onOpenAuth={handleOpenAuth}
         onLogout={handleLogout}
@@ -376,6 +441,7 @@ export function App() {
             errorCode={intelErrorCode}
             errorMessage={intelErrorMessage}
             onAnalyzeUrl={handleAnalyzeRepositoryUrl}
+            onRetry={() => runAnalysis(lastAnalyzedUrl.current)}
             onSaveReport={handleSaveReport}
             isSaved={Boolean(intelReport && savedIntelligenceReports.some(r => r.id === intelReport.id))}
             onOpenAuth={handleOpenAuth}
@@ -400,11 +466,12 @@ export function App() {
 
         {activeTab === 'profile' && (
           <ProfileAnalyzerView
-            currentUsername={userSession.username}
+            currentUsername={profileTarget || userSession.username}
             onNavigateToRecommender={() => setActiveTab('recommender')}
             onSearchAttempt={handleSearchAttempt}
             onProfileLoaded={(prof) => {
               setCurrentProfile(prof);
+              setProfileTarget(prof.username);
               if (!userSession.isAuthenticated) {
                 setUserSession(prev => ({
                   ...prev,
@@ -442,7 +509,7 @@ export function App() {
             onSelectProject={handleSelectProject}
             onRemoveSavedProject={(id) => handleToggleSaveProject(id)}
             onRemoveSavedIdea={handleToggleSaveIdea}
-            onSelectIntelligenceReport={(rep) => { setIntelReport(rep); setActiveTab('intelligence'); }}
+            onSelectIntelligenceReport={(rep) => { setIntelReport(rep); setIntelStatus('completed'); setIntelErrorCode(undefined); setActiveTab('intelligence'); }}
             onRemoveSavedReport={(id) => setSavedIntelligenceReports(prev => prev.filter(r => r.id !== id))}
             setActiveTab={setActiveTab}
           />
