@@ -1,6 +1,28 @@
 {
   "rewrites": [
     {
+      "source": "/u/:user",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*([Tt]witterbot|facebookexternalhit|Facebot|LinkedInBot|Slackbot|Discordbot|WhatsApp|TelegramBot|redditbot|SkypeUriPreview|Pinterest|Mastodon|Bluesky|Iframely|Embedly).*"
+        }
+      ],
+      "destination": "/api/share?format=html&u=:user"
+    },
+    {
+      "source": "/r/:owner/:repo",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*([Tt]witterbot|facebookexternalhit|Facebot|LinkedInBot|Slackbot|Discordbot|WhatsApp|TelegramBot|redditbot|SkypeUriPreview|Pinterest|Mastodon|Bluesky|Iframely|Embedly).*"
+        }
+      ],
+      "destination": "/api/share?format=html&r=:owner/:repo"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
