@@ -10,7 +10,7 @@ interface SearchDiscoveryViewProps {
   initialQuery?: string;
   onSelectProject: (project: Project) => void;
   onCompareProject: (project: Project) => void;
-  onToggleSaveProject: (projectId: string) => void;
+  onToggleSaveProject: (project: Project) => void;
   savedProjectIds: string[];
   comparedProjectIds: string[];
   isAuthenticated?: boolean;
@@ -253,7 +253,7 @@ export const SearchDiscoveryView: React.FC<SearchDiscoveryViewProps> = ({
                       aria-label="Compare project">
                       <Layers className="w-3.5 h-3.5" />
                     </button>
-                    <button onClick={() => onToggleSaveProject(proj.id)} title="Save"
+                    <button onClick={() => onToggleSaveProject(proj)} title="Save"
                       className={`p-1.5 rounded-md border transition-colors ${saved ? 'bg-gh-accent/10 text-gh-accent border-gh-accent/30' : 'text-gh-fgMuted border-gh-border hover:text-gh-fg hover:bg-gh-card'}`}
                       aria-label="Save project">
                       <Bookmark className={`w-3.5 h-3.5 ${saved ? 'fill-current' : ''}`} />

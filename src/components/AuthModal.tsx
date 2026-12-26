@@ -149,7 +149,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <span>Your daily quota of 3 free searches has ended</span>
               </div>
               <p className="text-xs text-gh-fgMuted leading-relaxed">
-                You've used all 3 free searches for today. Please sign in or create a free account to unlock unlimited searches, AI portfolio evaluations, and repository comparisons.
+                You've used all 3 free searches for today. Sign in or create a free account for unlimited searches.
               </p>
             </div>
           )}
@@ -335,7 +335,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div className="pt-3 border-t border-gh-borderMuted text-[11px] text-gh-fgMuted space-y-1.5">
             <div className="flex items-center gap-1.5 text-gh-success">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span className="font-medium">Instant access to unlimited searches & AI scores</span>
+              <span className="font-medium">Unlimited searches, and your saved items on any device</span>
             </div>
             <div className="text-center pt-1 text-[11px] text-gh-fgSubtle">
               Need help or have feedback? Contact <a href="mailto:gitscopesupport@gmail.com" className="text-gh-accent hover:underline">gitscopesupport@gmail.com</a>

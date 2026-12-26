@@ -30,10 +30,6 @@ export async function signOut() {
   return await supabase.auth.signOut();
 }
 
-export async function getCurrentSession() {
-  return await supabase.auth.getSession();
-}
-
 export function onAuthStateChange(
   callback: (event: AuthChangeEvent, session: Session | null) => void
 ) {

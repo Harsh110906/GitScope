@@ -23,6 +23,7 @@ export const PrivacyPolicyView: React.FC = () => {
           <ul className="list-disc pl-5 space-y-2 mt-2">
             <li><strong>Public GitHub Data:</strong> When you search for a username or repository, we query the public GitHub API. We do not store or claim ownership of this public data.</li>
             <li><strong>Authentication Data:</strong> If you choose to create an account, we securely authenticate you (e.g. via OAuth). We only store basic profile information such as your email address and preferred name.</li>
+            <li><strong>Saved Items:</strong> If you are signed in, the projects, ideas and reports you save are stored with your account until you remove them. If you are not, they stay in your browser, and move to your account when you sign in. Private pre-checks are only ever kept in your browser.</li>
             <li><strong>Usage Data:</strong> We may collect non-personally identifiable analytics to understand how our tool is used (e.g., search volume, page views) to improve our application.</li>
           </ul>
         </section>

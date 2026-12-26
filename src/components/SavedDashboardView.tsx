@@ -10,17 +10,20 @@ interface SavedDashboardViewProps {
   privateEvaluations: Project[];
   savedIntelligenceReports?: RepositoryIntelligenceReport[];
   onSelectProject: (proj: Project) => void;
-  onRemoveSavedProject: (projId: string) => void;
+  onRemoveSavedProject: (project: Project) => void;
   onRemoveSavedIdea: (ideaId: string) => void;
   onSelectIntelligenceReport?: (report: RepositoryIntelligenceReport) => void;
-  onRemoveSavedReport?: (reportId: string) => void;
+  onRemoveSavedReport?: (report: RepositoryIntelligenceReport) => void;
+  onRemovePrivateEvaluation: (evaluation: Project) => void;
+  isAuthenticated: boolean;
+  onOpenAuth: () => void;
   setActiveTab: (tab: string) => void;
 }
 
 export const SavedDashboardView: React.FC<SavedDashboardViewProps> = ({
   savedProjects, savedIdeaIds, privateEvaluations, savedIntelligenceReports = [],
   onSelectProject, onRemoveSavedProject, onRemoveSavedIdea,
-  onSelectIntelligenceReport, onRemoveSavedReport, setActiveTab
+  onSelectIntelligenceReport, onRemoveSavedReport, onRemovePrivateEvaluation, isAuthenticated, onOpenAuth, setActiveTab
 }) => {
   const savedIdeas = PROJECT_IDEAS_CATALOG.filter(i => savedIdeaIds.includes(i.id));
   const totalItems = savedProjects.length + savedIdeas.length + privateEvaluations.length + savedIntelligenceReports.length;
@@ -37,6 +40,13 @@ export const SavedDashboardView: React.FC<SavedDashboardViewProps> = ({
           <span className="text-xs text-gh-fgSubtle font-normal bg-gh-card px-2 py-0.5 rounded-full border border-gh-border shrink-0">{totalItems} items</span>
         </h1>
         <p className="text-[13px] text-gh-fgMuted mt-0.5">Your bookmarked projects, saved ideas, intelligence reports, and private pre-check results.</p>
+        <p className="text-xs text-gh-fgSubtle mt-1">
+          {isAuthenticated ? (
+            'Saved to your account. Private pre-checks stay in this browser only.'
+          ) : (
+            <>Saved in this browser only. <button onClick={onOpenAuth} className="text-gh-accent hover:underline">Join free</button> to keep your projects, ideas and reports on any device.</>
+          )}
+        </p>
       </div>
 
       {/* Saved Intelligence Reports */}
@@ -58,7 +68,7 @@ export const SavedDashboardView: React.FC<SavedDashboardViewProps> = ({
                   </div>
                 </div>
                 {onRemoveSavedReport && (
-                  <button onClick={() => onRemoveSavedReport(rep.id)} className="p-1.5 text-gh-fgMuted hover:text-gh-danger rounded-md hover:bg-gh-bg transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                  <button onClick={() => onRemoveSavedReport(rep)} className="p-1.5 text-gh-fgMuted hover:text-gh-danger rounded-md hover:bg-gh-bg transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
                 )}
               </div>
             ))}
@@ -86,7 +96,7 @@ export const SavedDashboardView: React.FC<SavedDashboardViewProps> = ({
                     <span>{p.numericScore}/100</span>
                   </div>
                 </div>
-                <button onClick={() => onRemoveSavedProject(p.id)} className="p-1.5 text-gh-fgMuted hover:text-gh-danger rounded-md hover:bg-gh-bg transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                <button onClick={() => onRemoveSavedProject(p)} className="p-1.5 text-gh-fgMuted hover:text-gh-danger rounded-md hover:bg-gh-bg transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
               </div>
             ))}
           </div>
@@ -133,7 +143,10 @@ export const SavedDashboardView: React.FC<SavedDashboardViewProps> = ({
               <div key={ev.id} className="gh-card p-4 gh-card-hover cursor-pointer" onClick={() => onSelectProject(ev)}>
                 <div className="flex items-center justify-between mb-1">
                   <h3 className="font-semibold text-[13px] text-gh-fg truncate">{ev.name}</h3>
-                  <span className="gh-badge bg-green-400/10 text-green-400 border border-green-400/20">Private</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="gh-badge bg-green-400/10 text-green-400 border border-green-400/20">Private</span>
+                    <button onClick={(e) => { e.stopPropagation(); onRemovePrivateEvaluation(ev); }} aria-label="Delete pre-check" className="p-1.5 text-gh-fgMuted hover:text-gh-danger rounded-md hover:bg-gh-bg transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                  </div>
                 </div>
                 <p className="text-xs text-gh-fgMuted">{ev.domain}</p>
                 <div className="flex items-center gap-2 mt-1.5 text-xs">
