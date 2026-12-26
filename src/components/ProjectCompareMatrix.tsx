@@ -1,5 +1,5 @@
 import React from 'react';
-import { Layers, X, Star, ExternalLink, AlertCircle } from 'lucide-react';
+import { Layers, X, ExternalLink, AlertCircle } from 'lucide-react';
 import { ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, Legend } from 'recharts';
 import { Project } from '../types';
 
@@ -14,20 +14,11 @@ const CHART_COLORS = ['#58a6ff', '#a371f7', '#3fb950'];
 export const ProjectCompareMatrix: React.FC<ProjectCompareMatrixProps> = ({
   comparedProjects, onRemoveFromCompare, onClose
 }) => {
-  const radarAxes = [
-    { key: 'originality', label: 'Originality' },
-    { key: 'uxPolish', label: 'UX Polish' },
-    { key: 'technicalDepth', label: 'Tech Depth' },
-    { key: 'utility', label: 'Utility' },
-    { key: 'portfolioValue', label: 'Portfolio' },
-    { key: 'codeCompleteness', label: 'Completeness' },
-  ];
+  const labels = comparedProjects[0]?.scoreBreakdown.map(a => a.label) ?? [];
 
-  const radarData = radarAxes.map(axis => {
-    const point: any = { subject: axis.label };
-    comparedProjects.forEach((p, i) => {
-      point[`project${i}`] = (p.scoreBreakdown as any)[axis.key] || 0;
-    });
+  const radarData = labels.map((label, axis) => {
+    const point: Record<string, string | number> = { subject: label };
+    comparedProjects.forEach((p, i) => { point[`project${i}`] = p.scoreBreakdown[axis].value; });
     return point;
   });
 
@@ -55,7 +46,7 @@ export const ProjectCompareMatrix: React.FC<ProjectCompareMatrixProps> = ({
         <>
           {/* Radar Chart */}
           <div className="gh-card p-4 sm:p-5">
-            <h3 className="text-xs font-semibold text-gh-fgMuted uppercase text-center mb-2">Quality Radar</h3>
+            <h3 className="text-xs font-semibold text-gh-fgMuted uppercase text-center mb-2">Score Breakdown</h3>
             <div className="h-64 sm:h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <RadarChart data={radarData} margin={{ top: 10, right: 25, bottom: 10, left: 25 }}>
@@ -88,12 +79,12 @@ export const ProjectCompareMatrix: React.FC<ProjectCompareMatrixProps> = ({
                     <div className="font-bold text-gh-fg">{proj.numericScore}/100</div>
                   </div>
                   <div className="bg-gh-bg border border-gh-borderMuted rounded p-2">
-                    <div className="text-gh-fgSubtle text-[10px]">Rating</div>
-                    <div className="font-bold text-yellow-400 flex items-center justify-center gap-0.5"><Star className="w-3 h-3 fill-yellow-400" />{proj.starRating}</div>
+                    <div className="text-gh-fgSubtle text-[10px]">Status</div>
+                    <div className="font-bold text-gh-accent">{proj.status}</div>
                   </div>
                   <div className="bg-gh-bg border border-gh-borderMuted rounded p-2">
-                    <div className="text-gh-fgSubtle text-[10px]">Rank</div>
-                    <div className="font-bold text-gh-accent">Top {100 - proj.domainPercentileRank}%</div>
+                    <div className="text-gh-fgSubtle text-[10px]">Last push</div>
+                    <div className="font-bold text-gh-fg">{proj.lastPush}</div>
                   </div>
                   <div className="bg-gh-bg border border-gh-borderMuted rounded p-2">
                     <div className="text-gh-fgSubtle text-[10px]">Stars</div>
@@ -103,18 +94,15 @@ export const ProjectCompareMatrix: React.FC<ProjectCompareMatrixProps> = ({
 
                 {/* Score bars */}
                 <div className="space-y-1.5 text-[11px]">
-                  {radarAxes.map(axis => {
-                    const val = (proj.scoreBreakdown as any)[axis.key] || 0;
-                    return (
-                      <div key={axis.key} className="flex items-center gap-2">
-                        <span className="w-20 text-gh-fgSubtle truncate">{axis.label}</span>
-                        <div className="flex-1 h-1.5 bg-gh-bg rounded-full overflow-hidden">
-                          <div className="h-full rounded-full" style={{ width: `${val}%`, background: CHART_COLORS[i] }} />
-                        </div>
-                        <span className="w-8 text-right font-medium text-gh-fg">{val}</span>
+                  {proj.scoreBreakdown.map(({ label, value }) => (
+                    <div key={label} className="flex items-center gap-2">
+                      <span className="w-20 text-gh-fgSubtle truncate">{label}</span>
+                      <div className="flex-1 h-1.5 bg-gh-bg rounded-full overflow-hidden">
+                        <div className="h-full rounded-full" style={{ width: `${value}%`, background: CHART_COLORS[i] }} />
                       </div>
-                    );
-                  })}
+                      <span className="w-8 text-right font-medium text-gh-fg">{value}</span>
+                    </div>
+                  ))}
                 </div>
 
                 <a href={proj.repoUrl} target="_blank" rel="noopener noreferrer"

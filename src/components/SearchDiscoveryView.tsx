@@ -4,6 +4,7 @@ import { Project, DomainCategory, FilterOptions } from '../types';
 import { searchGithubProjects } from '../services/githubService';
 import { expandSearchIntent } from '../services/aiIntelligence';
 import { parseAndValidateGithubUrl } from '../services/githubUrlParser';
+import { statusStyle } from './statusStyle';
 
 interface SearchDiscoveryViewProps {
   initialQuery?: string;
@@ -27,10 +28,11 @@ export const SearchDiscoveryView: React.FC<SearchDiscoveryViewProps> = ({
   const [intentChips, setIntentChips] = useState<string[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
 
   const [filters, setFilters] = useState<FilterOptions>({
-    searchKeyword: initialQuery, domain: 'All Domains', difficulty: 'All',
-    saturationBadge: 'All', minScore: 0, sortBy: 'relevance', sortOrder: 'desc', viewMode: 'grid'
+    searchKeyword: initialQuery, domain: 'All Domains', status: 'All',
+    sortBy: 'relevance', viewMode: 'grid'
   });
 
   const domains: DomainCategory[] = [
@@ -41,45 +43,40 @@ export const SearchDiscoveryView: React.FC<SearchDiscoveryViewProps> = ({
   const executeSearch = async (q: string, d: DomainCategory) => {
     setIsLoading(true);
     setIntentChips(expandSearchIntent(q));
-    setProjects(await searchGithubProjects(q, d));
-    setIsLoading(false);
+    setSearchError(null);
+    try {
+      setProjects(await searchGithubProjects(q, d));
+    } catch (err) {
+      setProjects([]);
+      setSearchError((err as Error).message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   useEffect(() => { executeSearch(searchTerm, filters.domain); }, [filters.domain]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (onSearchAttempt) {
-      const allowed = onSearchAttempt();
-      if (!allowed) return;
-    }
+    // onAnalyzeUrl counts the attempt itself
     const urlCheck = parseAndValidateGithubUrl(searchTerm);
     if (urlCheck.valid && onAnalyzeUrl) {
       onAnalyzeUrl(searchTerm);
       return;
     }
+    if (onSearchAttempt && !onSearchAttempt()) return;
     executeSearch(searchTerm, filters.domain);
   };
 
   const remainingSearches = Math.max(0, 3 - searchCount);
 
   const processed = projects
-    .filter(p => (filters.difficulty === 'All' || p.difficulty === filters.difficulty)
-      && (filters.saturationBadge === 'All' || p.saturationBadge === filters.saturationBadge)
-      && p.numericScore >= filters.minScore)
+    .filter(p => filters.status === 'All' || p.status === filters.status)
     .sort((a, b) => {
       if (filters.sortBy === 'score') return b.numericScore - a.numericScore;
       if (filters.sortBy === 'stars') return b.stars - a.stars;
-      if (filters.sortBy === 'unique') return b.scoreBreakdown.originality - a.scoreBreakdown.originality;
-      if (filters.sortBy === 'portfolio') return b.scoreBreakdown.portfolioValue - a.scoreBreakdown.portfolioValue;
-      return b.domainPercentileRank - a.domainPercentileRank;
+      return 0;
     });
-
-  const badgeStyle = (badge: string) => {
-    if (badge === 'Frequently Made') return 'bg-yellow-400/10 text-yellow-400 border-yellow-400/20';
-    if (badge === 'Unique') return 'bg-purple-400/10 text-purple-400 border-purple-400/20';
-    return 'bg-blue-400/10 text-blue-400 border-blue-400/20';
-  };
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-5">
@@ -162,28 +159,21 @@ export const SearchDiscoveryView: React.FC<SearchDiscoveryViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5 px-3 bg-gh-canvas border border-gh-border rounded-md text-[13px]">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <label className="flex items-center gap-1.5 text-gh-fgMuted text-xs sm:text-[13px]">
-            Difficulty:
-            <select value={filters.difficulty} onChange={e => setFilters({ ...filters, difficulty: e.target.value })}
+            Status:
+            <select value={filters.status} onChange={e => setFilters({ ...filters, status: e.target.value as FilterOptions['status'] })}
               className="gh-input text-xs py-1 px-2 cursor-pointer">
-              <option value="All">All</option><option value="Beginner">Beginner</option>
-              <option value="Intermediate">Intermediate</option><option value="Advanced">Advanced</option><option value="Expert">Expert</option>
+              <option value="All">All</option><option value="Active">Active</option><option value="Quiet">Quiet</option>
+              <option value="Inactive">Inactive</option><option value="Archived">Archived</option>
             </select>
           </label>
-          <label className="flex items-center gap-1.5 text-gh-fgMuted text-xs sm:text-[13px]">
-            Badge:
-            <select value={filters.saturationBadge} onChange={e => setFilters({ ...filters, saturationBadge: e.target.value })}
-              className="gh-input text-xs py-1 px-2 cursor-pointer">
-              <option value="All">All</option><option value="Frequently Made">Frequently Made</option>
-              <option value="Unique">Unique</option><option value="High Demand">High Demand</option><option value="High Portfolio Value">High Resume</option>
-            </select>
-          </label>
+          <span className="text-xs text-gh-fgSubtle">Quick scores from public GitHub details</span>
         </div>
         <label className="flex items-center gap-1.5 text-gh-fgMuted text-xs sm:text-[13px]">
           <ArrowUpDown className="w-3.5 h-3.5 shrink-0" /> Sort:
           <select value={filters.sortBy} onChange={e => setFilters({ ...filters, sortBy: e.target.value as any })}
             className="gh-input text-xs py-1 px-2 cursor-pointer font-medium text-gh-accent">
             <option value="relevance">Best Match</option><option value="score">Highest Score</option>
-            <option value="unique">Most Unique</option><option value="portfolio">Resume Impact</option><option value="stars">Most Stars</option>
+            <option value="stars">Most Stars</option>
           </select>
         </label>
       </div>
@@ -197,8 +187,8 @@ export const SearchDiscoveryView: React.FC<SearchDiscoveryViewProps> = ({
       ) : processed.length === 0 ? (
         <div className="py-16 text-center gh-card p-8">
           <CircleAlert className="w-10 h-10 text-gh-fgSubtle mx-auto mb-3" />
-          <h3 className="font-semibold text-gh-fg mb-1">No results found</h3>
-          <p className="text-[13px] text-gh-fgMuted">Try adjusting your search or domain filter.</p>
+          <h3 className="font-semibold text-gh-fg mb-1">{searchError ? 'Search unavailable' : 'No results found'}</h3>
+          <p className="text-[13px] text-gh-fgMuted">{searchError || 'Try adjusting your search or domain filter.'}</p>
         </div>
       ) : (
         <div className={filters.viewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4' : 'space-y-3'}>
@@ -214,8 +204,8 @@ export const SearchDiscoveryView: React.FC<SearchDiscoveryViewProps> = ({
                     <span className="text-[11px] font-medium text-gh-fgMuted bg-gh-bg px-2 py-0.5 rounded border border-gh-borderMuted">
                       {proj.domain}
                     </span>
-                    <span className={`gh-badge border ${badgeStyle(proj.saturationBadge)}`}>
-                      {proj.saturationBadge}
+                    <span className={`gh-badge border ${statusStyle(proj.status)}`}>
+                      {proj.status}
                     </span>
                   </div>
 
@@ -230,17 +220,17 @@ export const SearchDiscoveryView: React.FC<SearchDiscoveryViewProps> = ({
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-sm font-bold text-gh-fg">{proj.numericScore}<span className="text-gh-fgSubtle font-normal">/100</span></div>
-                      <div className="text-[11px] text-gh-fgMuted">Top {100 - proj.domainPercentileRank}%</div>
+                      <div className="text-[11px] text-gh-fgMuted">{proj.primaryLanguage || 'No language'}</div>
                     </div>
                   </div>
 
                   <p className="text-xs text-gh-fgMuted line-clamp-2 mb-3">{proj.description}</p>
 
                   {/* Scores row */}
-                  <div className="grid grid-cols-3 gap-2 text-center p-2 bg-gh-bg rounded-md border border-gh-borderMuted text-[11px] mb-3">
-                    <div><div className="text-gh-fgSubtle">Originality</div><div className="font-semibold text-gh-fg">{proj.scoreBreakdown.originality}</div></div>
-                    <div><div className="text-gh-fgSubtle">Tech Depth</div><div className="font-semibold text-gh-accent">{proj.scoreBreakdown.technicalDepth}</div></div>
-                    <div><div className="text-gh-fgSubtle">UX Polish</div><div className="font-semibold text-gh-done">{proj.scoreBreakdown.uxPolish}</div></div>
+                  <div className="grid grid-cols-4 gap-1 text-center p-2 bg-gh-bg rounded-md border border-gh-borderMuted text-[11px] mb-3">
+                    {proj.scoreBreakdown.map(a => (
+                      <div key={a.label}><div className="text-gh-fgSubtle">{a.label}</div><div className="font-semibold text-gh-fg">{a.value}</div></div>
+                    ))}
                   </div>
 
                   {/* Topics */}

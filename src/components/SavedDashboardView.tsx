@@ -51,7 +51,7 @@ export const SavedDashboardView: React.FC<SavedDashboardViewProps> = ({
               <div key={rep.id} className="gh-card p-4 gh-card-hover flex items-start justify-between gap-3 border-l-2 border-l-gh-accent">
                 <div className="min-w-0 flex-1 cursor-pointer" onClick={() => onSelectIntelligenceReport && onSelectIntelligenceReport(rep)}>
                   <h3 className="font-semibold text-[13px] text-gh-fg hover:text-gh-accent transition-colors truncate">{rep.owner} / {rep.repositoryName}</h3>
-                  <p className="text-xs text-gh-fgMuted font-mono truncate">{rep.metadata.primaryLanguage} · {rep.scanMode.toUpperCase()} SCAN</p>
+                  <p className="text-xs text-gh-fgMuted font-mono truncate">{rep.metadata.primaryLanguage || 'No code'} · {rep.overallScore}/100</p>
                   <div className="flex items-center gap-2 mt-1.5 text-xs text-gh-fgMuted">
                     <span className="font-bold text-gh-fg">{rep.overallScore}/100</span>
                     <span className="text-[11px] text-gh-fgSubtle">({rep.confidence} confidence)</span>
@@ -82,7 +82,7 @@ export const SavedDashboardView: React.FC<SavedDashboardViewProps> = ({
                   <h3 className="font-semibold text-[13px] text-gh-fg hover:text-gh-accent transition-colors truncate">{p.name}</h3>
                   <p className="text-xs text-gh-fgMuted font-mono">{p.owner.login} · {p.domain}</p>
                   <div className="flex items-center gap-2 mt-1.5 text-xs text-gh-fgMuted">
-                    <span className="flex items-center gap-1"><Star className="w-3 h-3" />{p.starRating}</span>
+                    <span className="flex items-center gap-1"><Star className="w-3 h-3" />{p.stars.toLocaleString()}</span>
                     <span>{p.numericScore}/100</span>
                   </div>
                 </div>
@@ -138,7 +138,6 @@ export const SavedDashboardView: React.FC<SavedDashboardViewProps> = ({
                 <p className="text-xs text-gh-fgMuted">{ev.domain}</p>
                 <div className="flex items-center gap-2 mt-1.5 text-xs">
                   <span className="text-gh-fg font-medium">{ev.numericScore}/100</span>
-                  <span className="text-gh-accent">Top {100 - ev.domainPercentileRank}%</span>
                 </div>
               </div>
             ))}

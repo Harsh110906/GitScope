@@ -2,16 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { Search, ArrowRight, Star, BarChart3, Lock, TrendingUp, GitFork } from 'lucide-react';
 import { Project } from '../types';
 import { searchGithubProjects } from '../services/githubService';
+import { statusStyle } from './statusStyle';
 
 interface LandingViewProps {
   setActiveTab: (tab: string) => void;
   onSearchSubmit: (query: string) => void;
   onSelectProjectObj: (proj: Project) => void;
-  onSearchAttempt?: () => boolean;
 }
 
 export const LandingView: React.FC<LandingViewProps> = ({
-  setActiveTab, onSearchSubmit, onSelectProjectObj, onSearchAttempt
+  setActiveTab, onSearchSubmit, onSelectProjectObj
 }) => {
   const [queryInput, setQueryInput] = useState('');
   const [topRepos, setTopRepos] = useState<Project[]>([]);
@@ -21,7 +21,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
     let isMounted = true;
     async function loadTrending() {
       setIsLoading(true);
-      const results = await searchGithubProjects('');
+      const results = await searchGithubProjects('').catch(() => []);
       if (isMounted) {
         setTopRepos(results.slice(0, 3));
         setIsLoading(false);
@@ -34,20 +34,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (queryInput.trim()) {
-      if (onSearchAttempt && !onSearchAttempt()) {
-        return;
-      }
       onSearchSubmit(queryInput.trim());
-      setActiveTab('search');
     }
   };
 
   const handleTopicClick = (topic: string) => {
-    if (onSearchAttempt && !onSearchAttempt()) {
-      return;
-    }
     onSearchSubmit(topic);
-    setActiveTab('search');
   };
 
   const quickTopics = [
@@ -68,7 +60,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             </h1>
 
             <p className="text-gh-fgMuted text-sm sm:text-base lg:text-lg leading-relaxed mb-6 sm:mb-8 max-w-2xl">
-              GitScope Repository Intelligence generates multi-pillar reports covering documentation, code organization, testing maturity, maintenance activity, advisory security, and personalized contribution matching.
+              GitScope Repository Intelligence generates multi-pillar reports covering documentation, code organization, testing maturity, maintenance activity, advisory security, and good first issues.
             </p>
 
             {/* Search */}
@@ -118,8 +110,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {[
             { icon: Search, title: 'Intent-Aware Search', desc: 'Searching for "to-do list apps" surfaces kanban boards, habit trackers, and workflow tools — compared side by side.', color: 'text-gh-accent' },
-            { icon: BarChart3, title: 'Multi-Axis Scoring', desc: 'Projects rated on originality, UX polish, technical depth, utility, completeness, and resume impact. Domain-relative percentile ranks.', color: 'text-gh-success' },
-            { icon: Lock, title: 'Private Pre-Check', desc: 'Evaluate draft projects before publishing. Get a pre-release score, domain benchmark, and improvement roadmap.', color: 'text-gh-done' },
+            { icon: BarChart3, title: 'Multi-Axis Scoring', desc: 'Repositories scored on activity, adoption, presentation, and openness, using real GitHub data. Open the full report to check files, tests, and CI.', color: 'text-gh-success' },
+            { icon: Lock, title: 'Private Pre-Check', desc: 'Evaluate draft projects before publishing. Get a readiness score and a list of what to improve.', color: 'text-gh-done' },
           ].map((f, i) => {
             const Icon = f.icon;
             return (
@@ -138,7 +130,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
         <div className="flex items-center justify-between mb-5">
           <div className="flex items-center gap-2">
             <TrendingUp className="w-4 h-4 text-gh-fgMuted" />
-            <h2 className="font-semibold text-lg text-gh-fg">Top Rated Repositories</h2>
+            <h2 className="font-semibold text-lg text-gh-fg">Most Starred Repositories</h2>
           </div>
           <button onClick={() => setActiveTab('search')} className="gh-btn-secondary text-xs" aria-label="View all repositories">
             View all <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -162,12 +154,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   <span className="text-xs font-medium text-gh-fgMuted bg-gh-bg px-2 py-0.5 rounded-md border border-gh-borderMuted">
                     {proj.domain}
                   </span>
-                  <span className={`gh-badge border ${
-                    proj.saturationBadge === 'Frequently Made' ? 'bg-yellow-400/10 text-yellow-400 border-yellow-400/20' :
-                    proj.saturationBadge === 'Unique' ? 'bg-purple-400/10 text-purple-400 border-purple-400/20' :
-                    'bg-blue-400/10 text-blue-400 border-blue-400/20'
-                  }`}>
-                    {proj.saturationBadge}
+                  <span className={`gh-badge border ${statusStyle(proj.status)}`}>
+                    {proj.status}
                   </span>
                 </div>
 
@@ -202,7 +190,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             Ready to improve your GitHub portfolio?
           </h2>
           <p className="text-gh-fgMuted text-sm max-w-lg mx-auto mb-6 leading-relaxed">
-            Analyze your profile, discover where you stand among developers, and get a personalized plan to build stronger projects.
+            Analyze your profile, see which repositories need attention, and get a clear list of what to fix.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button onClick={() => setActiveTab('profile')} className="gh-btn-primary" aria-label="Analyze your Profile">
