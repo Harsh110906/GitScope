@@ -36,7 +36,7 @@
 ## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js (v18.0.0 or higher)
+- Node.js (v22 or higher)
 - npm or yarn / pnpm
 
 ### Installation
@@ -69,6 +69,17 @@
    ```bash
    npm run build
    ```
+
+6. **Run the tests**:
+   ```bash
+   npm test
+   ```
+
+---
+
+## 🤝 Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to propose a change, and [SECURITY.md](SECURITY.md) for how to report a vulnerability privately.
 
 ---
 

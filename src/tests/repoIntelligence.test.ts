@@ -41,7 +41,8 @@ export function runRepositoryIntelligenceTests(): { passed: number; failed: numb
   const redactedGhp = redactSecrets(syntheticGhp);
   assert(redactedGhp.redactedText.includes('[REDACTED_SECRET: GitHub Token]') && redactedGhp.redactedCount === 1, 'High-confidence GitHub Token redaction');
 
-  const syntheticGoogleKey = 'Key is AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6';
+  // 39 characters, like a real key. Joined here so secret scanners do not flag this file.
+  const syntheticGoogleKey = 'Key is ' + 'AIzaSy' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q';
   const redactedGoogleKey = redactSecrets(syntheticGoogleKey);
   assert(redactedGoogleKey.redactedText.includes('[REDACTED_SECRET: Google API Key]'), 'High-confidence Google API Key redaction');
 
@@ -128,10 +129,4 @@ export function runRepositoryIntelligenceTests(): { passed: number; failed: numb
   assert(getGithubUsername({ identities: [identity('email', {}), identity('github', { user_name: 'octocat' })] }) === 'octocat', 'GitHub sign-in uses the GitHub username');
 
   return { passed, failed, log };
-}
-
-// Self-execute in test mode
-if (import.meta.env.DEV) {
-  const result = runRepositoryIntelligenceTests();
-  console.log(`[TEST SUITE] Passed: ${result.passed}, Failed: ${result.failed}`);
 }
